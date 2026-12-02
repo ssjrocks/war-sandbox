@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Builds Linux and Windows releases on every push and PR; a v* tag also publishes a GitHub Release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.7.2"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Version
+        id: version
+        run: |
+          base=$(sed -n 's/^config\/version="\(.*\)"/\1/p' game/project.godot)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag=${GITHUB_REF#refs/tags/v}
+            [[ "$tag" == "$base" ]] || { echo "::error::tag v$tag doesn't match project version $base"; exit 1; }
+            echo "version=$base" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$base-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install MinGW
+        run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64-posix
+
+      - name: Rust toolchain (from native/rust-toolchain.toml)
+        working-directory: native
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'native/rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Check formatting and lints
+        working-directory: native
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test simulation core
+        working-directory: native
+        run: cargo test -p warsim
+
+      - name: Build native extension (release, Linux + Windows)
+        run: tools/build_native.sh release all
+
+      - uses: actions/cache@v4
+        id: godot-cache
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-templates-linux-windows
+
+      - name: Download Godot and the needed export templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          mkdir -p ~/godot && cd ~/godot
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSLO $base/SHA512-SUMS.txt
+          for f in Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip Godot_v${GODOT_VERSION}-stable_export_templates.tpz; do
+            curl -sSLO $base/$f
+            grep " $f\$" SHA512-SUMS.txt | sha512sum -c -
+          done
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz \
+            'templates/linux_release.x86_64' 'templates/windows_release_x86_64*.exe' 'templates/version.txt'
+          rm -f *.zip *.tpz
+
+      - name: Install Godot
+        run: |
+          ln -sf ~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          t=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$t" && cp ~/godot/templates/* "$t/"
+
+      - name: Import and export
+        run: |
+          godot --headless --path game --import
+          mkdir -p build/linux build/windows
+          godot --headless --path game --export-release "Linux" ../build/linux/war-sandbox.x86_64
+          godot --headless --path game --export-release "Windows" ../build/windows/war-sandbox.exe
+          ls -la build/linux build/windows
+
+      - name: Smoke test (Linux export)
+        run: |
+          out=$(build/linux/war-sandbox.x86_64 --headless --quit-after 5000 -- --smoke-test 2>&1)
+          echo "$out"
+          grep -q "SMOKE OK" <<<"$out"
+
+      - name: Package
+        run: tools/package_release.sh ${{ steps.version.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  smoke-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: Smoke test (Windows export)
+        shell: pwsh
+        run: |
+          Expand-Archive -Path (Get-ChildItem war-sandbox-*-windows-x86_64.zip).FullName -DestinationPath win
+          $exe = Get-ChildItem win -Recurse -Filter war-sandbox.console.exe | Select-Object -First 1
+          $out = & $exe.FullName --headless --quit-after 5000 -- --smoke-test 2>&1 | Out-String
+          Write-Output $out
+          if ($out -notmatch "SMOKE OK") { exit 1 }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, smoke-windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
+            --title "War Sandbox ${{ needs.build.outputs.version }}" --generate-notes

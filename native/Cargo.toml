@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["warsim", "warsim-gdext"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+rust-version = "1.94"
+repository = "https://github.com/ssjrocks/war-sandbox"
+
+[workspace.dependencies]
+warsim = { path = "warsim" }
+godot = { version = "=0.5.6", features = ["api-4-7"] }
+
+[profile.release]
+# Keep line tables so crash reports can name functions and lines.
+debug = "line-tables-only"
+
+# The sim core is hot even in editor builds; optimise it while keeping debug checks on.
+[profile.dev.package.warsim]
+opt-level = 2

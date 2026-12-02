@@ -1,0 +1,15 @@
+[package]
+name = "warsim-gdext"
+description = "Godot binding (GDExtension) for the war sandbox simulation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+warsim.workspace = true
+godot.workspace = true

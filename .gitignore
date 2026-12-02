@@ -1,0 +1,25 @@
+# Godot
+game/.godot/
+game/bin/*.so
+game/bin/*.dll
+game/bin/*.debug
+# Fetched add-ons (pinned in tools/addons.lock, installed by tools/fetch_addons.py)
+game/addons/*/
+!game/addons/.gitkeep
+
+# Rust
+native/target/
+
+# Local builds, releases, generated data
+build/
+release/
+spikes/data/
+maps/
+tools/mapforge/.venv/
+__pycache__/
+
+# Editors and tools
+*.blend1
+*.swp
+.vscode/
+.idea/
