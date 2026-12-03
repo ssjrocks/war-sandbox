@@ -15,6 +15,8 @@ func _initialize() -> void:
 	_test_crash_dump_windows()
 	_test_no_crash_dump()
 	_test_crash_dump_godot47()
+	_test_update_signature()
+	_test_expected_sha256()
 	print("TESTS OK %d" % _count if _failures == 0 else "TESTS FAILED %d of %d" % [_failures, _count])
 	quit(0 if _failures == 0 else 1)
 
@@ -69,6 +71,26 @@ Dumping the backtrace. Please include this when reporting the bug to the project
 	var d: Dictionary = AppReportsScript.parse_crash_dump(log_text)
 	_check(not d.is_empty(), "windows dump found")
 	_check(String(d.get("stack", "")).contains("\tat foo(warsim_gdext.windows.release.x86_64.dll)"), "windows frame")
+
+
+## Pins the key built into the updater to the real signing key: this signature was made with the
+## private key (kept outside the repo) over the text below. If it stops verifying, the embedded
+## public key no longer matches and no release could be installed.
+func _test_update_signature() -> void:
+	var data := "war-sandbox update key check\n".to_utf8_buffer()
+	var sig := Marshalls.base64_to_raw("MEYCIQDSipgK7HVIMFaJowmmg6/4RmwHE4mS+KFaKozOEs8CGwIhAOXp6ElBOzTRh4JbZsp0omIt40F06yCD5n4JTiyxknlC")
+	_check(Updater.signature_ok(data, sig), "embedded public key matches the signing key")
+	var tampered := data.duplicate()
+	tampered[0] = tampered[0] ^ 1
+	_check(not Updater.signature_ok(tampered, sig), "tampered data is rejected")
+	_check(not Updater.signature_ok(data, PackedByteArray()), "missing signature is rejected")
+
+
+func _test_expected_sha256() -> void:
+	var sums := "%s  war-sandbox-0.0.3-linux-x86_64.tar.gz\n%s  war-sandbox-0.0.3-windows-x86_64.zip\n" % ["a".repeat(64), "B".repeat(64)]
+	_check(Updater.expected_sha256(sums, "war-sandbox-0.0.3-linux-x86_64.tar.gz") == "a".repeat(64), "sums lookup")
+	_check(Updater.expected_sha256(sums, "war-sandbox-0.0.3-windows-x86_64.zip") == "b".repeat(64), "sums lowercased")
+	_check(Updater.expected_sha256(sums, "other.zip").is_empty(), "unknown file has no sum")
 
 
 ## Lines from a real Godot 4.7.2 crash dump (Spike A, 2026-12-03).

@@ -151,11 +151,11 @@ dependencies = [
 
 [[package]]
 name = "warsim"
-version = "0.0.2"
+version = "0.0.3"
 
 [[package]]
 name = "warsim-gdext"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "godot",
  "warsim",

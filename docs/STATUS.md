@@ -3,7 +3,7 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 0 done (v0.0.2); next: 1 (first fight)
+## Current phase: 0 done (v0.0.2); click-to-update in v0.0.3; next: 1 (first fight)
 
 | Step | State |
 |---|---|
@@ -28,6 +28,8 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 ## Dev machine (not in the repo)
 
 - Cesium ion token (user's, Community plan): `build/secrets/cesium_ion_token` (gitignored, mode 600).
+- Release signing key for the in-game updater: `~/.config/war-sandbox/update-signing-key.pem` (mode 600) and the
+  repo secret `UPDATE_SIGNING_KEY`. Not in the repo. Back it up; see decisions.md (Click-to-update).
 
 - Godot 4.7.2: `~/.local/opt/godot/4.7.2/`, on PATH as `godot`; export templates in
   `~/.local/share/godot/export_templates/4.7.2.stable/`.

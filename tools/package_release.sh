@@ -43,4 +43,11 @@ docs "$out/$win"
 (cd "$out/symbols" && zip -q "../war-sandbox-$version-debug-symbols.zip" ./*)
 rm -rf "${out:?}/$lin" "${out:?}/$win" "${out:?}/symbols"
 (cd "$out" && sha256sum ./*.tar.gz ./*.zip | sed 's| \./| |' > SHA256SUMS.txt)
+# Signature the in-game updater checks (ECDSA P-256 over SHA-256; public key in game/scripts/app/updater.gd).
+if [[ -n "${UPDATE_SIGNING_KEY_FILE:-}" && -s "$UPDATE_SIGNING_KEY_FILE" ]]; then
+  openssl dgst -sha256 -sign "$UPDATE_SIGNING_KEY_FILE" -out "$out/SHA256SUMS.txt.sig" "$out/SHA256SUMS.txt"
+  echo "signed SHA256SUMS.txt"
+else
+  echo "UPDATE_SIGNING_KEY_FILE not set: release left unsigned (the in-game updater will refuse it)"
+fi
 ls -la "$out"
