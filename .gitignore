@@ -30,3 +30,5 @@ game/spikes/data/
 spikes/tiles3d/bin/
 spikes/tiles3d/addons/
 spikes/tiles3d/.godot/
+# Written by CI before export (version, commit, report URL)
+game/build_info.cfg

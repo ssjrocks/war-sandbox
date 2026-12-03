@@ -40,14 +40,23 @@ Tests for the simulation core: `cd native && cargo test`. Benchmark:
 
 The game will contact the internet only for:
 
-- **Update check** (planned): at startup it asks the GitHub API for this repository's latest release
-  (`api.github.com/repos/ssjrocks/war-sandbox/releases/latest`). Nothing about you or your PC is sent
-  beyond what any web request carries (your IP address, reaching GitHub). It can be turned off.
-- **Error reports** (planned): after a crash, or when you press "Report a problem", the game sends a
-  report to the developer's server (ssjrocks.com). A report contains the game version, OS name and
-  version, the PC's make/model and GPU name, the crash stack trace, and the game's own log. It contains
-  no files of yours and no personal data. A notice on first start explains this, and reports can be
-  turned off in Settings.
+- **Update check**: at startup a release build asks the GitHub API for this repository's latest
+  release (`api.github.com/repos/ssjrocks/war-sandbox/releases/latest`) and offers a link to the
+  download page if it's newer. Nothing about you or your PC is sent beyond what any web request
+  carries (your IP address, reaching GitHub). To turn it off, set `check=false` under `[updates]` in
+  the game's `settings.cfg` (a settings screen comes later).
+- **Error reports**: after a crash (sent on the next start), on an engine or script error (at most 10
+  per run), or when you press "Report a problem", the game sends a report to the developer's server
+  (`ssjrocks.com/api/reports/`). A report contains: the game version; OS name, version and kernel;
+  the PC's make/model (from DMI on Linux); CPU, GPU and graphics driver; the crash trace or error
+  message; the game's own log (which can include file paths on your PC); a random install ID (to tell
+  repeats from one PC apart); and any note you type. No other files, no personal data. A notice on
+  the first start explains this and has a "Turn off reports" button; afterwards set `enabled=false`
+  under `[reports]` in `settings.cfg`. Builds made from source send nothing (the report address comes
+  from the official build).
+
+`settings.cfg` lives in the game's user folder: `~/.local/share/godot/app_userdata/War Sandbox/` on
+Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 - **Optional map layers**: if you enter your own Cesium ion or Google Maps key, map tiles are fetched
   from those services under their terms.
 
