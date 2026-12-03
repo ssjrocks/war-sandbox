@@ -1,0 +1,44 @@
+{
+  "id": "tank_duel_2km",
+  "name": "Tank duel, head-on at 2 km",
+  "description": "One M1A2 SEPv3 and one T-90M facing each other at 2 km on level ground. M829A4 beats the T-90M's front; 3BM60 doesn't beat the Abrams' front.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 240,
+  "forces": [
+    {
+      "unit": "m1a2_sepv3",
+      "team": 0,
+      "at": [
+        -1000,
+        0
+      ],
+      "facing_deg": 90
+    },
+    {
+      "unit": "t_90m",
+      "team": 1,
+      "at": [
+        1000,
+        0
+      ],
+      "facing_deg": 270
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_win_share",
+      "min": 0.9
+    },
+    {
+      "metric": "blue_vehicle_losses",
+      "max": 0.1
+    }
+  ]
+}

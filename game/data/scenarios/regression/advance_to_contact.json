@@ -1,0 +1,45 @@
+{
+  "id": "advance_to_contact",
+  "name": "Advance to contact across open ground",
+  "description": "A US rifle platoon advances from 1.2 km on Russian dismounts holding in the open.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -800,
+        0
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        400,
+        0
+      ],
+      "facing_deg": 270
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_losses",
+      "min": 5
+    },
+    {
+      "metric": "red_losses",
+      "min": 8
+    }
+  ]
+}

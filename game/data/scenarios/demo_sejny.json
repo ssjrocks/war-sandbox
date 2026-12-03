@@ -1,0 +1,57 @@
+{
+  "id": "demo_sejny",
+  "name": "Sejny slope: platoons and tanks",
+  "description": "The game's opening battle: a US rifle platoon and two Abrams against a Russian motor rifle platoon (dismounted) and two T-90M on an open slope west of Sejny, everyone advancing.",
+  "map": {
+    "kind": "real",
+    "name": "suwalki_4km"
+  },
+  "centre": [
+    -950,
+    -100
+  ],
+  "duration_s": 600,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -1200,
+        -100
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "orbat": "us_tank_section",
+      "team": 0,
+      "at": [
+        -1350,
+        -40
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        -700,
+        -100
+      ],
+      "facing_deg": 270,
+      "order": "advance"
+    },
+    {
+      "orbat": "ru_tank_section",
+      "team": 1,
+      "at": [
+        -550,
+        -160
+      ],
+      "facing_deg": 270,
+      "order": "advance"
+    }
+  ],
+  "expect": []
+}

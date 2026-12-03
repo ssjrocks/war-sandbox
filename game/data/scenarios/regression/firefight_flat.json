@@ -1,0 +1,54 @@
+{
+  "id": "firefight_flat",
+  "name": "Platoon firefight at 450 m, open ground",
+  "description": "US rifle platoon (36) and Russian dismounts (27) holding 450 m apart on level ground.",
+  "map": {
+    "kind": "flat",
+    "size_m": 2000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 600,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -225,
+        0
+      ],
+      "facing_deg": 90
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        225,
+        0
+      ],
+      "facing_deg": 270
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_win_share",
+      "min": 0.8
+    },
+    {
+      "metric": "red_losses",
+      "min": 20
+    },
+    {
+      "metric": "blue_losses",
+      "min": 2,
+      "max": 20
+    },
+    {
+      "metric": "duration",
+      "min": 100,
+      "max": 450
+    }
+  ]
+}

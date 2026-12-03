@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Scenarios: a map, forces with positions and orders, and how long the battle runs. The game starts
+//! its demo from one; the headless runner (`cargo run -p warsim --bin battle`) plays them many times
+//! and checks the statistics against the scenario's `expect` ranges (regression scenarios in CI).
+//!
+//! Positions are map metres: x east, z south, from the map's centre. Facings are compass bearings in
+//! degrees (0 north, 90 east).
+
+use crate::Heightfield;
+use crate::sim::{Order, Sim};
+use schemars::{JsonSchema, schema_for};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub map: MapRef,
+    /// Where cameras look first (map metres, x east, z south).
+    pub centre: [f32; 2],
+    /// The battle ends after this many seconds, or earlier when one side has no one left.
+    pub duration_s: f32,
+    pub forces: Vec<Force>,
+    /// Ranges the runner's statistics must fall in (for regression scenarios).
+    #[serde(default)]
+    pub expect: Vec<Expect>,
+}
+
+/// The ground the battle is fought on.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MapRef {
+    /// A real map made by mapforge: game/assets/maps/<name>/ (meta.json, heights.f32).
+    Real { name: String },
+    /// Level ground, `size_m` square (tests and regression scenarios).
+    Flat { size_m: f32 },
+}
+
+/// A formation from the catalogue (`orbat`) or a single unit (`unit`), placed and given an order.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Force {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orbat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// 0 = blue, 1 = red.
+    pub team: u8,
+    /// Centre of the formation (map metres).
+    pub at: [f32; 2],
+    /// Compass bearing the force faces: 0 north, 90 east.
+    pub facing_deg: f32,
+    #[serde(default)]
+    pub order: ForceOrder,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ForceOrder {
+    /// Stay and fight from here.
+    #[default]
+    Hold,
+    /// Close on the enemy until in contact.
+    Advance,
+    /// Go to a point (map metres), then hold.
+    MoveTo { to: [f32; 2] },
+}
+
+/// A statistic over all runs and the range it must fall in.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Expect {
+    pub metric: Metric,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f32>,
+}
+
+/// Statistics the runner reports. Shares are 0-1 over runs; the rest are means per run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Metric {
+    /// Runs where red had no one left and blue did.
+    BlueWinShare,
+    RedWinShare,
+    /// Runs that hit the time limit with both sides standing.
+    DrawShare,
+    BlueLosses,
+    RedLosses,
+    BlueVehicleLosses,
+    RedVehicleLosses,
+    /// Seconds until the battle ended.
+    Duration,
+    Shots,
+    Hits,
+}
+
+impl Metric {
+    pub const ALL: [Metric; 10] = [
+        Metric::BlueWinShare,
+        Metric::RedWinShare,
+        Metric::DrawShare,
+        Metric::BlueLosses,
+        Metric::RedLosses,
+        Metric::BlueVehicleLosses,
+        Metric::RedVehicleLosses,
+        Metric::Duration,
+        Metric::Shots,
+        Metric::Hits,
+    ];
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Metric::BlueWinShare => "blue_win_share",
+            Metric::RedWinShare => "red_win_share",
+            Metric::DrawShare => "draw_share",
+            Metric::BlueLosses => "blue_losses",
+            Metric::RedLosses => "red_losses",
+            Metric::BlueVehicleLosses => "blue_vehicle_losses",
+            Metric::RedVehicleLosses => "red_vehicle_losses",
+            Metric::Duration => "duration",
+            Metric::Shots => "shots",
+            Metric::Hits => "hits",
+        }
+    }
+}
+
+impl Scenario {
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let s: Scenario = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        for (i, f) in s.forces.iter().enumerate() {
+            if f.orbat.is_some() == f.unit.is_some() {
+                return Err(format!(
+                    "force {i}: give exactly one of \"orbat\" or \"unit\""
+                ));
+            }
+            if f.team > 1 {
+                return Err(format!("force {i}: team must be 0 (blue) or 1 (red)"));
+            }
+        }
+        if s.duration_s.is_nan() || s.duration_s <= 0.0 {
+            return Err("duration_s must be > 0".into());
+        }
+        Ok(s)
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The scenario's terrain. Real maps are read from `maps_dir/<name>/`.
+    pub fn terrain(&self, maps_dir: &Path) -> Result<Heightfield, String> {
+        match &self.map {
+            MapRef::Flat { size_m } => {
+                let cell = 4.0;
+                let n = ((size_m / cell).round() as usize).max(2) + 1;
+                Ok(Heightfield::flat(n, n, cell, 0.0))
+            }
+            MapRef::Real { name } => load_map(&maps_dir.join(name)),
+        }
+    }
+
+    /// Spawns the forces into `sim` and gives their orders; returns every unit spawned.
+    pub fn apply(&self, sim: &mut Sim) -> Result<Vec<u32>, String> {
+        let mut all = Vec::new();
+        for (i, f) in self.forces.iter().enumerate() {
+            let heading = -f.facing_deg.to_radians();
+            let ids = match (&f.orbat, &f.unit) {
+                (Some(o), _) => sim.spawn_orbat(o, f.team, f.at[0], f.at[1], heading),
+                (_, Some(u)) => sim
+                    .spawn(u, f.team, f.at[0], f.at[1], heading)
+                    .map(|i| vec![i]),
+                _ => unreachable!("checked in from_json"),
+            }
+            .map_err(|e| format!("force {i}: {e}"))?;
+            let order = match f.order {
+                ForceOrder::Hold => Order::Hold,
+                ForceOrder::Advance => Order::Advance,
+                ForceOrder::MoveTo { to } => Order::MoveTo { x: to[0], z: to[1] },
+            };
+            for &id in &ids {
+                sim.order(id, order);
+            }
+            all.extend(ids);
+        }
+        Ok(all)
+    }
+}
+
+/// Reads a mapforge map folder (meta.json + heights.f32, little-endian f32 rows of `width`).
+pub fn load_map(dir: &Path) -> Result<Heightfield, String> {
+    #[derive(Deserialize)]
+    struct Meta {
+        width: usize,
+        depth: usize,
+        cell_m: f32,
+        origin_x: f32,
+        origin_z: f32,
+    }
+    let meta_path = dir.join("meta.json");
+    let meta: Meta = serde_json::from_str(
+        &std::fs::read_to_string(&meta_path)
+            .map_err(|e| format!("{}: {e}", meta_path.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", meta_path.display()))?;
+    let h_path = dir.join("heights.f32");
+    let bytes = std::fs::read(&h_path).map_err(|e| format!("{}: {e}", h_path.display()))?;
+    if bytes.len() != meta.width * meta.depth * 4 {
+        return Err(format!(
+            "{}: {} bytes, expected {} (a Git LFS pointer? run git lfs pull)",
+            h_path.display(),
+            bytes.len(),
+            meta.width * meta.depth * 4
+        ));
+    }
+    let heights = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    Heightfield::new(
+        meta.width,
+        meta.depth,
+        meta.cell_m,
+        meta.origin_x,
+        meta.origin_z,
+        heights,
+    )
+}
+
+/// The scenario JSON Schema (pretty JSON).
+pub fn json_schema() -> String {
+    serde_json::to_string_pretty(&schema_for!(Scenario)).unwrap() + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Catalogue, SimConfig};
+
+    fn repo() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn scenario_files_load_and_spawn() {
+        let cat = Catalogue::load_dir(&repo().join("game/data/catalogue")).unwrap();
+        let dir = repo().join("game/data/scenarios");
+        let mut n = 0;
+        for entry in std::fs::read_dir(&dir)
+            .unwrap()
+            .chain(std::fs::read_dir(dir.join("regression")).unwrap())
+        {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let s = Scenario::load(&path).unwrap();
+            assert_eq!(
+                path.file_stem().unwrap().to_str().unwrap(),
+                s.id,
+                "id must match the file name"
+            );
+            // Real maps are checked by the runner in CI; spawn on flat ground of the same size here.
+            let terrain = Heightfield::flat(1025, 1025, 4.0, 0.0);
+            let mut sim = Sim::new(SimConfig::default(), terrain, cat.clone(), 1);
+            let ids = s.apply(&mut sim).unwrap();
+            assert!(!ids.is_empty(), "{} spawns nothing", s.id);
+            n += 1;
+        }
+        assert!(
+            n >= 5,
+            "expected the demo and regression scenarios, found {n}"
+        );
+    }
+
+    #[test]
+    fn bad_scenarios_are_refused() {
+        let base = r#"{"id":"x","name":"X","map":{"kind":"flat","size_m":1000},"centre":[0,0],"duration_s":60,"forces":[FORCE]}"#;
+        let both = r#"{"orbat":"a","unit":"b","team":0,"at":[0,0],"facing_deg":0}"#;
+        let team = r#"{"unit":"b","team":2,"at":[0,0],"facing_deg":0}"#;
+        let typo = r#"{"unit":"b","team":0,"at":[0,0],"facing":0}"#;
+        for f in [both, team, typo] {
+            assert!(
+                Scenario::from_json(&base.replace("FORCE", f)).is_err(),
+                "{f}"
+            );
+        }
+        let ok =
+            r#"{"unit":"b","team":1,"at":[0,0],"facing_deg":270,"order":{"move_to":{"to":[5,5]}}}"#;
+        let s = Scenario::from_json(&base.replace("FORCE", ok)).unwrap();
+        assert_eq!(s.forces[0].order, ForceOrder::MoveTo { to: [5.0, 5.0] });
+    }
+
+    #[test]
+    fn schema_up_to_date() {
+        let path = repo().join("game/data/schemas/scenario.schema.json");
+        if std::env::var_os("UPDATE_SCHEMAS").is_some() {
+            std::fs::write(&path, json_schema()).unwrap();
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap_or_default(),
+            json_schema(),
+            "scenario.schema.json is stale: run `UPDATE_SCHEMAS=1 cargo test -p warsim`"
+        );
+    }
+}

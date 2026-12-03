@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scenario",
+  "type": "object",
+  "properties": {
+    "centre": {
+      "description": "Where cameras look first (map metres, x east, z south).",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "format": "float"
+      },
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "description": {
+      "type": "string",
+      "default": ""
+    },
+    "duration_s": {
+      "description": "The battle ends after this many seconds, or earlier when one side has no one left.",
+      "type": "number",
+      "format": "float"
+    },
+    "expect": {
+      "description": "Ranges the runner's statistics must fall in (for regression scenarios).",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Expect"
+      }
+    },
+    "forces": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Force"
+      }
+    },
+    "id": {
+      "type": "string"
+    },
+    "map": {
+      "$ref": "#/$defs/MapRef"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "map",
+    "centre",
+    "duration_s",
+    "forces"
+  ],
+  "$defs": {
+    "Expect": {
+      "description": "A statistic over all runs and the range it must fall in.",
+      "type": "object",
+      "properties": {
+        "max": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "metric": {
+          "$ref": "#/$defs/Metric"
+        },
+        "min": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "metric"
+      ]
+    },
+    "Force": {
+      "description": "A formation from the catalogue (`orbat`) or a single unit (`unit`), placed and given an order.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "Centre of the formation (map metres).",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "facing_deg": {
+          "description": "Compass bearing the force faces: 0 north, 90 east.",
+          "type": "number",
+          "format": "float"
+        },
+        "orbat": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "order": {
+          "$ref": "#/$defs/ForceOrder",
+          "default": "hold"
+        },
+        "team": {
+          "description": "0 = blue, 1 = red.",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "team",
+        "at",
+        "facing_deg"
+      ]
+    },
+    "ForceOrder": {
+      "oneOf": [
+        {
+          "description": "Stay and fight from here.",
+          "type": "string",
+          "const": "hold"
+        },
+        {
+          "description": "Close on the enemy until in contact.",
+          "type": "string",
+          "const": "advance"
+        },
+        {
+          "description": "Go to a point (map metres), then hold.",
+          "type": "object",
+          "properties": {
+            "move_to": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "float"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2
+                }
+              },
+              "required": [
+                "to"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "move_to"
+          ]
+        }
+      ]
+    },
+    "MapRef": {
+      "description": "The ground the battle is fought on.",
+      "oneOf": [
+        {
+          "description": "A real map made by mapforge: game/assets/maps/<name>/ (meta.json, heights.f32).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "real"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "Level ground, `size_m` square (tests and regression scenarios).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "flat"
+            },
+            "size_m": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "size_m"
+          ]
+        }
+      ]
+    },
+    "Metric": {
+      "description": "Statistics the runner reports. Shares are 0-1 over runs; the rest are means per run.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "red_win_share",
+            "blue_losses",
+            "red_losses",
+            "blue_vehicle_losses",
+            "red_vehicle_losses",
+            "shots",
+            "hits"
+          ]
+        },
+        {
+          "description": "Runs where red had no one left and blue did.",
+          "type": "string",
+          "const": "blue_win_share"
+        },
+        {
+          "description": "Runs that hit the time limit with both sides standing.",
+          "type": "string",
+          "const": "draw_share"
+        },
+        {
+          "description": "Seconds until the battle ended.",
+          "type": "string",
+          "const": "duration"
+        }
+      ]
+    }
+  }
+}
