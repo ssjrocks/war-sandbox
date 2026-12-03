@@ -1,0 +1,48 @@
+{
+  "id": "m1a2_sepv3",
+  "name": "M1A2 SEPv3 Abrams",
+  "faction": "nato",
+  "class": "mbt",
+  "mobility": {
+    "kind": "tracked",
+    "road_kmh": 67,
+    "offroad_kmh": 40
+  },
+  "hp": 1000,
+  "armour": {
+    "front_mm": 800,
+    "side_mm": 120,
+    "rear_mm": 50
+  },
+  "crew": 4,
+  "size_m": [
+    3.66,
+    2.44,
+    7.93
+  ],
+  "model": "mbt_generic",
+  "mounts": [
+    {
+      "kind": "main",
+      "weapon": "m256",
+      "ammo_load": {
+        "m829a4": 36
+      }
+    },
+    {
+      "kind": "coax",
+      "weapon": "m240b",
+      "ammo_load": {
+        "m80": 10000
+      }
+    }
+  ],
+  "in_service": [
+    2017,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/M1_Abrams",
+    "armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

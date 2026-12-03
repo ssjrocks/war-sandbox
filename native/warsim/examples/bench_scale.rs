@@ -6,7 +6,7 @@
 //! `flat` puts everyone in plain sight of each other: the worst case for projectile load.
 
 use std::time::Instant;
-use warsim::{Heightfield, Sim, SimConfig};
+use warsim::{Catalogue, Heightfield, Sim, SimConfig};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -23,8 +23,14 @@ fn main() {
     let build_ms = t0.elapsed().as_secs_f64() * 1e3;
     let cfg = SimConfig::default();
     let ticks = (seconds / cfg.tick).round() as usize;
-    let mut sim = Sim::new(cfg, terrain, 1);
-    sim.spawn_lines(units / 2, 600.0, 3000.0);
+    let mut sim = Sim::new(cfg, terrain, Catalogue::builtin_test(), 1);
+    sim.spawn_lines(
+        ["test_rifleman_blue", "test_rifleman_red"],
+        units / 2,
+        600.0,
+        3000.0,
+    )
+    .expect("built-in test catalogue");
 
     let mut tick_ms = Vec::with_capacity(ticks);
     let mut max_projectiles = 0;

@@ -1,0 +1,35 @@
+{
+  "id": "ru_rifleman",
+  "name": "Rifleman (Russian Ground Forces)",
+  "faction": "ru",
+  "class": "rifleman",
+  "mobility": {
+    "kind": "foot",
+    "road_kmh": 6,
+    "offroad_kmh": 5
+  },
+  "hp": 100,
+  "crew": 1,
+  "size_m": [
+    0.6,
+    1.8,
+    0.4
+  ],
+  "model": "soldier",
+  "mounts": [
+    {
+      "kind": "personal",
+      "weapon": "ak_12",
+      "ammo_load": {
+        "7n10": 240
+      }
+    }
+  ],
+  "in_service": [
+    2018,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/AK-12"
+  ]
+}

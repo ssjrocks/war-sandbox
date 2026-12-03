@@ -1,0 +1,12 @@
+{
+  "id": "7n13",
+  "name": "7.62×54 mmR 7N13",
+  "kind": "ball",
+  "calibre_mm": 7.62,
+  "muzzle_velocity_mps": 825,
+  "drag_k": 0.0009,
+  "damage": 45,
+  "sources": [
+    "https://en.wikipedia.org/wiki/7.62%C3%9754mmR"
+  ]
+}

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Godot binding for warsim. GDScript creates a `WarSim`, steps it and reads back buffers
-//! ready to drop into a MultiMesh.
+//! Godot binding for warsim. GDScript loads the catalogue, creates a `WarSim` world, spawns units,
+//! gives orders, steps it, and reads back state and events for drawing.
 
 use godot::prelude::*;
-use warsim::{Heightfield, Sim, SimConfig};
+use warsim::catalogue::{Source, UnitClass};
+use warsim::{Catalogue, Event, Heightfield, ImpactKind, Order, Sim, SimConfig};
 
 struct WarsimExtension;
 
@@ -11,12 +12,15 @@ struct WarsimExtension;
 unsafe impl ExtensionLibrary for WarsimExtension {}
 
 const TEAM_COLOURS: [[f32; 4]; 2] = [[0.25, 0.45, 0.95, 1.0], [0.9, 0.25, 0.2, 1.0]];
+/// Floats per event in `take_events()`: kind, unit, x, y, z, a, b, c, code.
+const EVENT_STRIDE: usize = 9;
 
 /// A running battle simulation.
 #[derive(GodotClass)]
 #[class(base = RefCounted, init)]
 pub struct WarSim {
     sim: Option<Sim>,
+    catalogue: Option<Catalogue>,
     last_step_usec: i64,
 }
 
@@ -28,16 +32,62 @@ impl WarSim {
         GString::from(warsim::VERSION)
     }
 
-    /// New battle on procedural rolling hills `size_m` across with samples every `cell_m`.
+    // --- catalogue and world ---------------------------------------------------------------------
+
+    /// Loads the catalogue from {kind: [[file_name, json_text], ...]}. Returns the problems found
+    /// (empty = loaded). Used by the next create_world().
+    #[func]
+    fn load_catalogue(&mut self, files: VarDictionary) -> PackedStringArray {
+        let mut owned: Vec<(String, String, String)> = Vec::new();
+        for (k, v) in files.iter_shared() {
+            let kind = k.to_string();
+            let Ok(list) = v.try_to::<VarArray>() else {
+                continue;
+            };
+            for item in list.iter_shared() {
+                if let Ok(pair) = item.try_to::<PackedStringArray>()
+                    && pair.len() == 2
+                {
+                    owned.push((
+                        kind.clone(),
+                        pair.get(0).unwrap().to_string(),
+                        pair.get(1).unwrap().to_string(),
+                    ));
+                }
+            }
+        }
+        let sources: Vec<Source> = owned
+            .iter()
+            .map(|(k, n, t)| Source {
+                kind: k,
+                file_name: n,
+                text: t,
+            })
+            .collect();
+        match Catalogue::from_sources(&sources) {
+            Ok(c) => {
+                self.catalogue = Some(c);
+                PackedStringArray::new()
+            }
+            Err(errors) => errors.iter().map(GString::from).collect(),
+        }
+    }
+
+    /// New battle on procedural rolling hills, with the built-in test catalogue (one rifleman per side).
     #[func]
     fn create_test_world(&mut self, size_m: f32, cell_m: f32, seed: i64) {
         let terrain = Heightfield::test_hills(size_m.max(10.0), cell_m.max(0.5));
-        self.sim = Some(Sim::new(SimConfig::default(), terrain, seed as u64));
+        self.sim = Some(Sim::new(
+            SimConfig::default(),
+            terrain,
+            Catalogue::builtin_test(),
+            seed as u64,
+        ));
     }
 
     /// New battle on given heights: `depth` rows of `width` samples, `cell_m` apart, with sample
-    /// (0, 0) at world (`origin_x`, `origin_z`) — the same layout mapforge writes.
-    /// Returns false (and reports why) if the data doesn't fit.
+    /// (0, 0) at world (`origin_x`, `origin_z`) — the layout mapforge writes. Uses the loaded
+    /// catalogue (or the built-in test one). Returns false (and reports why) if the data doesn't fit.
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn create_world(
@@ -60,7 +110,11 @@ impl WarSim {
             heights.as_slice().to_vec(),
         ) {
             Ok(terrain) => {
-                self.sim = Some(Sim::new(SimConfig::default(), terrain, seed as u64));
+                let cat = self
+                    .catalogue
+                    .clone()
+                    .unwrap_or_else(Catalogue::builtin_test);
+                self.sim = Some(Sim::new(SimConfig::default(), terrain, cat, seed as u64));
                 true
             }
             Err(e) => {
@@ -70,11 +124,95 @@ impl WarSim {
         }
     }
 
-    /// Two opposing lines of riflemen across X.
+    // --- spawning and orders ---------------------------------------------------------------------
+
+    /// Spawns a unit; returns its index, or -1 (and reports why).
     #[func]
-    fn spawn_lines(&mut self, per_team: i64, separation_m: f32, front_m: f32) {
-        if let Some(sim) = self.sim.as_mut() {
-            sim.spawn_lines(per_team.max(0) as usize, separation_m, front_m);
+    fn spawn_unit(&mut self, type_id: GString, team: i64, pos: Vector3, heading: f32) -> i64 {
+        let Some(sim) = self.sim.as_mut() else {
+            return -1;
+        };
+        match sim.spawn(
+            &type_id.to_string(),
+            team.clamp(0, 1) as u8,
+            pos.x,
+            pos.z,
+            heading,
+        ) {
+            Ok(i) => i as i64,
+            Err(e) => {
+                godot_error!("WarSim.spawn_unit: {e}");
+                -1
+            }
+        }
+    }
+
+    /// Spawns an ORBAT template as a line centred on `pos`; returns the new unit indices.
+    #[func]
+    fn spawn_orbat(
+        &mut self,
+        orbat_id: GString,
+        team: i64,
+        pos: Vector3,
+        heading: f32,
+    ) -> PackedInt32Array {
+        let Some(sim) = self.sim.as_mut() else {
+            return PackedInt32Array::new();
+        };
+        match sim.spawn_orbat(
+            &orbat_id.to_string(),
+            team.clamp(0, 1) as u8,
+            pos.x,
+            pos.z,
+            heading,
+        ) {
+            Ok(ids) => ids.iter().map(|&i| i as i32).collect(),
+            Err(e) => {
+                godot_error!("WarSim.spawn_orbat: {e}");
+                PackedInt32Array::new()
+            }
+        }
+    }
+
+    /// Two opposing lines of `type_a` (team 0, west) and `type_b` (team 1, east), advancing.
+    #[func]
+    fn spawn_lines(
+        &mut self,
+        type_a: GString,
+        type_b: GString,
+        per_team: i64,
+        separation_m: f32,
+        front_m: f32,
+    ) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        let (a, b) = (type_a.to_string(), type_b.to_string());
+        if let Err(e) = sim.spawn_lines([&a, &b], per_team.max(0) as usize, separation_m, front_m) {
+            godot_error!("WarSim.spawn_lines: {e}");
+        }
+    }
+
+    /// Orders each unit in `ids` to the matching point in `targets` (same length).
+    #[func]
+    fn order_move(&mut self, ids: PackedInt32Array, targets: PackedVector3Array) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        for (id, t) in ids.as_slice().iter().zip(targets.as_slice()) {
+            sim.order(*id as u32, Order::MoveTo { x: t.x, z: t.z });
+        }
+    }
+
+    #[func]
+    fn order_hold(&mut self, ids: PackedInt32Array) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        for id in ids.as_slice() {
+            sim.order(*id as u32, Order::Hold);
+        }
+    }
+
+    #[func]
+    fn order_advance(&mut self, ids: PackedInt32Array) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        for id in ids.as_slice() {
+            sim.order(*id as u32, Order::Advance);
         }
     }
 
@@ -88,6 +226,8 @@ impl WarSim {
         }
         self.last_step_usec = t.elapsed().as_micros() as i64;
     }
+
+    // --- reading state ---------------------------------------------------------------------------
 
     #[func]
     fn tick_seconds(&self) -> f32 {
@@ -120,23 +260,236 @@ impl WarSim {
         let Some(sim) = self.sim.as_ref() else {
             return PackedVector3Array::new();
         };
-        sim.positions()
+        sim.units()
             .iter()
-            .map(|p| Vector3::new(p[0], p[1], p[2]))
+            .map(|u| Vector3::new(u.pos[0], u.pos[1], u.pos[2]))
             .collect()
     }
 
-    /// MultiMesh buffer (transform + colour, 16 floats each) for all units; dead units are
-    /// shrunk to nothing.
+    /// Yaw of each unit (a unit with yaw θ faces (-sin θ, 0, -cos θ), as Node3D.rotation.y).
+    #[func]
+    fn unit_headings(&self) -> PackedFloat32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedFloat32Array::new();
+        };
+        sim.units().iter().map(|u| u.heading).collect()
+    }
+
+    /// Team of each unit (0 or 1), in spawn order.
+    #[func]
+    fn unit_teams(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units().iter().map(|u| u.team).collect()
+    }
+
+    /// 1 for each living unit, 0 for each dead one, in spawn order.
+    #[func]
+    fn unit_alive(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units().iter().map(|u| u.alive as u8).collect()
+    }
+
+    /// 1 for each unit moving this tick.
+    #[func]
+    fn unit_moving(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units().iter().map(|u| u.moving as u8).collect()
+    }
+
+    /// Catalogue type index of each unit (see type_info()).
+    #[func]
+    fn unit_types(&self) -> PackedInt32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedInt32Array::new();
+        };
+        sim.units().iter().map(|u| u.ty as i32).collect()
+    }
+
+    /// Hit points left as a fraction of full (0 = dead).
+    #[func]
+    fn unit_health(&self) -> PackedFloat32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedFloat32Array::new();
+        };
+        sim.units()
+            .iter()
+            .map(|u| (u.hp / sim.types()[u.ty].hp).max(0.0))
+            .collect()
+    }
+
+    /// Where each unit's mount `mount` last aimed (for turrets); Vector3.INF if it hasn't fired.
+    #[func]
+    fn unit_aims(&self, mount: i64) -> PackedVector3Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedVector3Array::new();
+        };
+        sim.units()
+            .iter()
+            .map(|u| match u.mounts.get(mount.max(0) as usize) {
+                Some(m) if m.has_aim => Vector3::new(m.aim[0], m.aim[1], m.aim[2]),
+                _ => Vector3::INF,
+            })
+            .collect()
+    }
+
+    #[func]
+    fn type_count(&self) -> i64 {
+        self.sim.as_ref().map_or(0, |s| s.types().len() as i64)
+    }
+
+    /// {id, name, faction, class, vehicle, size (Vector3 w,h,l), model, eye_height}.
+    #[func]
+    fn type_info(&self, index: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(t) = self
+            .sim
+            .as_ref()
+            .and_then(|s| s.types().get(index.max(0) as usize))
+        else {
+            return d;
+        };
+        d.set("id", t.id.as_str());
+        d.set("name", t.name.as_str());
+        d.set("faction", t.faction.as_str());
+        d.set("class", class_name(t.class));
+        d.set("vehicle", t.vehicle);
+        d.set("size", Vector3::new(t.size[0], t.size[1], t.size[2]));
+        d.set("model", t.model.as_str());
+        d.set("eye_height", t.eye_height);
+        d
+    }
+
+    /// Catalogue units for menus: [{id, name, faction, class}], sorted by id.
+    #[func]
+    fn catalogue_units(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(cat) = self.catalogue.as_ref() else {
+            return out;
+        };
+        for u in cat.units.values() {
+            let mut d = VarDictionary::new();
+            d.set("id", u.id.as_str());
+            d.set("name", u.name.as_str());
+            d.set("faction", u.faction.as_str());
+            d.set("class", class_name(u.class));
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Catalogue ORBAT templates for menus: [{id, name, faction, units}].
+    #[func]
+    fn catalogue_orbats(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(cat) = self.catalogue.as_ref() else {
+            return out;
+        };
+        for o in cat.orbats.values() {
+            let mut d = VarDictionary::new();
+            d.set("id", o.id.as_str());
+            d.set("name", o.name.as_str());
+            d.set("faction", o.faction.as_str());
+            d.set("units", o.units.iter().map(|e| e.count as i64).sum::<i64>());
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Kind of each ammunition type by index: "ball", "apfsds", "heat" or "he_frag".
+    #[func]
+    fn ammo_kinds(&self) -> PackedStringArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedStringArray::new();
+        };
+        sim.ammo_types()
+            .iter()
+            .map(|a| {
+                GString::from(match a.kind {
+                    warsim::catalogue::AmmoKind::Ball => "ball",
+                    warsim::catalogue::AmmoKind::Apfsds => "apfsds",
+                    warsim::catalogue::AmmoKind::Heat => "heat",
+                    warsim::catalogue::AmmoKind::HeFrag => "he_frag",
+                })
+            })
+            .collect()
+    }
+
+    /// Events since the last call, 9 floats each: [kind, unit, x, y, z, a, b, c, code].
+    /// kind 0 = shot (a,b,c = direction, code = ammo index), 1 = impact (code = impact kind:
+    /// 0 ground, 1 soft, 2 penetration, 3 ricochet; a = ammo index), 2 = killed (unit).
+    #[func]
+    fn take_events(&mut self) -> PackedFloat32Array {
+        let Some(sim) = self.sim.as_mut() else {
+            return PackedFloat32Array::new();
+        };
+        let events = sim.take_events();
+        let mut out = Vec::with_capacity(events.len() * EVENT_STRIDE);
+        for e in events {
+            match e {
+                Event::Shot {
+                    unit,
+                    pos,
+                    dir,
+                    ammo,
+                    ..
+                } => out.extend_from_slice(&[
+                    0.0,
+                    unit as f32,
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    dir[0],
+                    dir[1],
+                    dir[2],
+                    ammo as f32,
+                ]),
+                Event::Impact { pos, kind, ammo } => {
+                    let k = match kind {
+                        ImpactKind::Ground => 0.0,
+                        ImpactKind::Soft => 1.0,
+                        ImpactKind::Penetration => 2.0,
+                        ImpactKind::Ricochet => 3.0,
+                    };
+                    out.extend_from_slice(&[
+                        1.0,
+                        -1.0,
+                        pos[0],
+                        pos[1],
+                        pos[2],
+                        ammo as f32,
+                        0.0,
+                        0.0,
+                        k,
+                    ])
+                }
+                Event::Killed { unit } => {
+                    let p = sim.units()[unit as usize].pos;
+                    out.extend_from_slice(&[2.0, unit as f32, p[0], p[1], p[2], 0.0, 0.0, 0.0, 0.0])
+                }
+            }
+        }
+        PackedFloat32Array::from(out.as_slice())
+    }
+
+    /// MultiMesh buffer (transform + colour, 16 floats each) for soldiers only; vehicles and the
+    /// dead are shrunk to nothing.
     #[func]
     fn unit_multimesh_buffer(&self, height_offset: f32) -> PackedFloat32Array {
         let Some(sim) = self.sim.as_ref() else {
             return PackedFloat32Array::new();
         };
         let mut buf = Vec::with_capacity(sim.unit_count() * 16);
-        for ((p, &team), &alive) in sim.positions().iter().zip(sim.teams()).zip(sim.alive()) {
-            let s = if alive { 1.0 } else { 0.0 };
-            let c = TEAM_COLOURS[(team as usize).min(1)];
+        for u in sim.units() {
+            let show = u.alive && !sim.types()[u.ty].vehicle;
+            let s = if show { 1.0 } else { 0.0 };
+            let p = u.pos;
+            let c = TEAM_COLOURS[(u.team as usize).min(1)];
             buf.extend_from_slice(&[
                 s,
                 0.0,
@@ -171,7 +524,6 @@ impl WarSim {
         {
             let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-3);
             let f = [v[0] / speed, v[1] / speed, v[2] / speed];
-            // Basis columns: X = side, Y = up-ish, Z = along velocity scaled to tracer length.
             let up = if f[1].abs() > 0.99 {
                 [1.0, 0.0, 0.0]
             } else {
@@ -198,24 +550,6 @@ impl WarSim {
         PackedFloat32Array::from(buf.as_slice())
     }
 
-    /// Team of each unit (0 or 1), in spawn order.
-    #[func]
-    fn unit_teams(&self) -> PackedByteArray {
-        let Some(sim) = self.sim.as_ref() else {
-            return PackedByteArray::new();
-        };
-        PackedByteArray::from(sim.teams())
-    }
-
-    /// 1 for each living unit, 0 for each dead one, in spawn order.
-    #[func]
-    fn unit_alive(&self) -> PackedByteArray {
-        let Some(sim) = self.sim.as_ref() else {
-            return PackedByteArray::new();
-        };
-        sim.alive().iter().map(|&a| a as u8).collect()
-    }
-
     #[func]
     fn alive_count(&self, team: i64) -> i64 {
         self.sim
@@ -236,11 +570,21 @@ impl WarSim {
         d.set("shots", st.shots as i64);
         d.set("hits", st.hits as i64);
         d.set("kills", st.kills as i64);
+        d.set("penetrations", st.penetrations as i64);
+        d.set("non_penetrations", st.non_penetrations as i64);
         d.set("ground_impacts", st.ground_impacts as i64);
         d.set("los_checks", st.los_checks as i64);
         d.set("projectiles", sim.projectile_positions().len() as i64);
         d.set("last_step_usec", self.last_step_usec);
         d
+    }
+}
+
+fn class_name(c: UnitClass) -> &'static str {
+    match c {
+        UnitClass::Rifleman => "rifleman",
+        UnitClass::MachineGunner => "machine_gunner",
+        UnitClass::Mbt => "mbt",
     }
 }
 

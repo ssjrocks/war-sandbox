@@ -1,0 +1,15 @@
+{
+  "id": "3bm60",
+  "name": "125 mm 3BM60 Svinets-2 APFSDS",
+  "kind": "apfsds",
+  "calibre_mm": 125,
+  "muzzle_velocity_mps": 1660,
+  "drag_k": 4e-05,
+  "damage": 700,
+  "penetration_mm": 800,
+  "penetration_loss_per_km": 0.04,
+  "sources": [
+    "https://en.wikipedia.org/wiki/2A46_125_mm_gun",
+    "armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

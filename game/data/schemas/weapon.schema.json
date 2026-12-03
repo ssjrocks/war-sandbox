@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Weapon",
+  "description": "A weapon. Fire is modelled as bursts: `burst` rounds at `cyclic_rpm`, averaging `rof_rpm`.",
+  "type": "object",
+  "properties": {
+    "ammo": {
+      "description": "Ammunition this weapon can fire (ids).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "burst": {
+      "description": "Rounds per burst (1 for aimed single shots).",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "class": {
+      "$ref": "#/$defs/WeaponClass"
+    },
+    "cyclic_rpm": {
+      "description": "Rate of fire within a burst, rounds per minute.",
+      "type": "number",
+      "format": "float"
+    },
+    "dispersion_mrad": {
+      "description": "One-sigma aiming error in milliradians.",
+      "type": "number",
+      "format": "float"
+    },
+    "id": {
+      "type": "string"
+    },
+    "magazine": {
+      "description": "Rounds per magazine, belt or ready rack.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "max_range_m": {
+      "description": "Range the weapon is used at, metres.",
+      "type": "number",
+      "format": "float"
+    },
+    "name": {
+      "type": "string"
+    },
+    "reload_s": {
+      "type": "number",
+      "format": "float"
+    },
+    "rof_rpm": {
+      "description": "Sustained, aimed rate of fire in rounds per minute.",
+      "type": "number",
+      "format": "float"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "class",
+    "ammo",
+    "rof_rpm",
+    "burst",
+    "cyclic_rpm",
+    "magazine",
+    "reload_s",
+    "dispersion_mrad",
+    "max_range_m",
+    "sources"
+  ],
+  "$defs": {
+    "WeaponClass": {
+      "type": "string",
+      "enum": [
+        "rifle",
+        "machine_gun",
+        "tank_gun"
+      ]
+    }
+  }
+}

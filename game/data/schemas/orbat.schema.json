@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Orbat",
+  "description": "A formation template, e.g. a rifle platoon.",
+  "type": "object",
+  "properties": {
+    "faction": {
+      "type": "string"
+    },
+    "frontage_m": {
+      "description": "Frontage of the formation's line, metres.",
+      "type": "number",
+      "format": "float"
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string",
+      "default": ""
+    },
+    "units": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/OrbatEntry"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "faction",
+    "units",
+    "frontage_m"
+  ],
+  "$defs": {
+    "OrbatEntry": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "count"
+      ]
+    }
+  }
+}

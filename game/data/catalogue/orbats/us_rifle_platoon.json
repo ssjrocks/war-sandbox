@@ -1,0 +1,17 @@
+{
+  "id": "us_rifle_platoon",
+  "name": "US rifle platoon (simplified)",
+  "faction": "nato",
+  "units": [
+    {
+      "unit": "us_rifleman",
+      "count": 30
+    },
+    {
+      "unit": "us_machine_gunner",
+      "count": 6
+    }
+  ],
+  "frontage_m": 300,
+  "notes": "Three rifle squads plus a weapons squad; automatic riflemen counted as riflemen for now."
+}

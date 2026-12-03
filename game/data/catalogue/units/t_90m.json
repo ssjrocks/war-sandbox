@@ -1,0 +1,49 @@
+{
+  "id": "t_90m",
+  "name": "T-90M Proryv",
+  "faction": "ru",
+  "class": "mbt",
+  "mobility": {
+    "kind": "tracked",
+    "road_kmh": 60,
+    "offroad_kmh": 45
+  },
+  "hp": 1000,
+  "armour": {
+    "front_mm": 750,
+    "side_mm": 100,
+    "rear_mm": 40
+  },
+  "crew": 3,
+  "size_m": [
+    3.78,
+    2.23,
+    6.86
+  ],
+  "model": "mbt_generic",
+  "mounts": [
+    {
+      "kind": "main",
+      "weapon": "2a46m_5",
+      "ammo_load": {
+        "3bm60": 43
+      }
+    },
+    {
+      "kind": "coax",
+      "weapon": "pkp",
+      "ammo_load": {
+        "7n13": 2000
+      }
+    }
+  ],
+  "in_service": [
+    2017,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/T-90",
+    "armour/penetration: rough open-source estimates, they vary widely",
+    "coax is a PKTM; modelled with the PKP's numbers"
+  ]
+}

@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unit",
+  "description": "A unit type: a soldier with a role, or a vehicle.",
+  "type": "object",
+  "properties": {
+    "armour": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Armour"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "class": {
+      "$ref": "#/$defs/UnitClass"
+    },
+    "crew": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "faction": {
+      "type": "string"
+    },
+    "hp": {
+      "description": "Hit points: soldiers 100; vehicles take penetrating hits' damage from this.",
+      "type": "number",
+      "format": "float"
+    },
+    "id": {
+      "type": "string"
+    },
+    "in_service": {
+      "description": "First and last year in service (null = still in service).",
+      "type": "array",
+      "items": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "int32"
+      },
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "mobility": {
+      "$ref": "#/$defs/Mobility"
+    },
+    "model": {
+      "description": "Model id under game/assets/models/ (stand-ins until real models exist).",
+      "type": "string"
+    },
+    "mounts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mount"
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "size_m": {
+      "description": "Width, height, length in metres (the hit volume).",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "format": "float"
+      },
+      "maxItems": 3,
+      "minItems": 3
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "faction",
+    "class",
+    "mobility",
+    "hp",
+    "crew",
+    "size_m",
+    "model",
+    "mounts",
+    "in_service",
+    "sources"
+  ],
+  "$defs": {
+    "Armour": {
+      "description": "Armour in mm RHA equivalent against kinetic penetrators, by facing.",
+      "type": "object",
+      "properties": {
+        "front_mm": {
+          "type": "number",
+          "format": "float"
+        },
+        "rear_mm": {
+          "type": "number",
+          "format": "float"
+        },
+        "side_mm": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "front_mm",
+        "side_mm",
+        "rear_mm"
+      ]
+    },
+    "Mobility": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/MobilityKind"
+        },
+        "offroad_kmh": {
+          "type": "number",
+          "format": "float"
+        },
+        "road_kmh": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "road_kmh",
+        "offroad_kmh"
+      ]
+    },
+    "MobilityKind": {
+      "type": "string",
+      "enum": [
+        "foot",
+        "tracked",
+        "wheeled"
+      ]
+    },
+    "Mount": {
+      "type": "object",
+      "properties": {
+        "ammo_load": {
+          "description": "Rounds carried, by ammo id.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "kind": {
+          "$ref": "#/$defs/MountKind"
+        },
+        "weapon": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "weapon",
+        "ammo_load"
+      ]
+    },
+    "MountKind": {
+      "oneOf": [
+        {
+          "description": "The soldier's own weapon.",
+          "type": "string",
+          "const": "personal"
+        },
+        {
+          "description": "A vehicle's main gun.",
+          "type": "string",
+          "const": "main"
+        },
+        {
+          "description": "A machine gun aligned with the main gun.",
+          "type": "string",
+          "const": "coax"
+        }
+      ]
+    },
+    "UnitClass": {
+      "type": "string",
+      "enum": [
+        "rifleman",
+        "machine_gunner",
+        "mbt"
+      ]
+    }
+  }
+}

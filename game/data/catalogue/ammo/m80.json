@@ -1,0 +1,12 @@
+{
+  "id": "m80",
+  "name": "7.62×51 mm M80 ball",
+  "kind": "ball",
+  "calibre_mm": 7.62,
+  "muzzle_velocity_mps": 853,
+  "drag_k": 0.0009,
+  "damage": 45,
+  "sources": [
+    "https://en.wikipedia.org/wiki/7.62%C3%9751mm_NATO"
+  ]
+}

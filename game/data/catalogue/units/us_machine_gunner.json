@@ -1,0 +1,36 @@
+{
+  "id": "us_machine_gunner",
+  "name": "Machine gunner (US Army)",
+  "faction": "nato",
+  "class": "machine_gunner",
+  "mobility": {
+    "kind": "foot",
+    "road_kmh": 5,
+    "offroad_kmh": 4.5
+  },
+  "hp": 100,
+  "crew": 1,
+  "size_m": [
+    0.6,
+    1.8,
+    0.4
+  ],
+  "model": "soldier",
+  "mounts": [
+    {
+      "kind": "personal",
+      "weapon": "m240b",
+      "ammo_load": {
+        "m80": 600
+      }
+    }
+  ],
+  "in_service": [
+    1997,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/M240_machine_gun",
+    "gunner plus assistant's ammunition"
+  ]
+}

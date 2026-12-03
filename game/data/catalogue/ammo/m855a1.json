@@ -1,0 +1,14 @@
+{
+  "id": "m855a1",
+  "name": "5.56×45 mm M855A1",
+  "kind": "ball",
+  "calibre_mm": 5.56,
+  "muzzle_velocity_mps": 910,
+  "drag_k": 0.0015,
+  "damage": 35,
+  "sources": [
+    "https://en.wikipedia.org/wiki/5.56%C3%9745mm_NATO",
+    "https://en.wikipedia.org/wiki/M855A1_Enhanced_Performance_Round",
+    "velocity from a 14.5 in (M4A1) barrel"
+  ]
+}

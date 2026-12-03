@@ -1,0 +1,19 @@
+{
+  "id": "m4a1",
+  "name": "M4A1 carbine",
+  "class": "rifle",
+  "ammo": [
+    "m855a1"
+  ],
+  "rof_rpm": 40,
+  "burst": 1,
+  "cyclic_rpm": 800,
+  "magazine": 30,
+  "reload_s": 3,
+  "dispersion_mrad": 1.5,
+  "max_range_m": 500,
+  "sources": [
+    "https://en.wikipedia.org/wiki/M4_carbine",
+    "aimed rate, not cyclic; optic-equipped"
+  ]
+}

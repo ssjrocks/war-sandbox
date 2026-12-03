@@ -1,0 +1,35 @@
+{
+  "id": "ru_machine_gunner",
+  "name": "Machine gunner (Russian Ground Forces)",
+  "faction": "ru",
+  "class": "machine_gunner",
+  "mobility": {
+    "kind": "foot",
+    "road_kmh": 5,
+    "offroad_kmh": 4.5
+  },
+  "hp": 100,
+  "crew": 1,
+  "size_m": [
+    0.6,
+    1.8,
+    0.4
+  ],
+  "model": "soldier",
+  "mounts": [
+    {
+      "kind": "personal",
+      "weapon": "pkp",
+      "ammo_load": {
+        "7n13": 600
+      }
+    }
+  ],
+  "in_service": [
+    2001,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/PK_machine_gun"
+  ]
+}

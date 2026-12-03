@@ -1,0 +1,19 @@
+{
+  "id": "2a46m_5",
+  "name": "2A46M-5 125 mm smoothbore gun",
+  "class": "tank_gun",
+  "ammo": [
+    "3bm60"
+  ],
+  "rof_rpm": 8,
+  "burst": 1,
+  "cyclic_rpm": 9,
+  "magazine": 22,
+  "reload_s": 120,
+  "dispersion_mrad": 0.2,
+  "max_range_m": 3000,
+  "sources": [
+    "https://en.wikipedia.org/wiki/2A46_125_mm_gun",
+    "22-round autoloader carousel; refilling it from stowage takes minutes"
+  ]
+}

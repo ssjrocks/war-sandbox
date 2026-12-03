@@ -4,12 +4,14 @@
 //! Plain Rust with no engine dependency, so it can be tested, benchmarked and run headless.
 //! Coordinates follow Godot: X east, Y up, Z south, metres.
 
+pub mod catalogue;
 pub mod heightfield;
 pub mod rng;
 pub mod sim;
 
+pub use catalogue::Catalogue;
 pub use heightfield::Heightfield;
-pub use sim::{Sim, SimConfig, Stats};
+pub use sim::{Event, ImpactKind, Order, Sim, SimConfig, Stats};
 
 /// Crate version, shown in the game and in error reports.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

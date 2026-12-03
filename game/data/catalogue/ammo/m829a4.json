@@ -1,0 +1,15 @@
+{
+  "id": "m829a4",
+  "name": "120 mm M829A4 APFSDS-T",
+  "kind": "apfsds",
+  "calibre_mm": 120,
+  "muzzle_velocity_mps": 1555,
+  "drag_k": 4e-05,
+  "damage": 700,
+  "penetration_mm": 850,
+  "penetration_loss_per_km": 0.04,
+  "sources": [
+    "https://en.wikipedia.org/wiki/M829",
+    "armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

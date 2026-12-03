@@ -1,0 +1,12 @@
+{
+  "id": "7n10",
+  "name": "5.45×39 mm 7N10",
+  "kind": "ball",
+  "calibre_mm": 5.45,
+  "muzzle_velocity_mps": 880,
+  "drag_k": 0.0016,
+  "damage": 32,
+  "sources": [
+    "https://en.wikipedia.org/wiki/5.45%C3%9739mm"
+  ]
+}

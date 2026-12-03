@@ -1,0 +1,17 @@
+{
+  "id": "ru_motor_rifle_platoon",
+  "name": "Russian motor rifle platoon, dismounts (simplified)",
+  "faction": "ru",
+  "units": [
+    {
+      "unit": "ru_rifleman",
+      "count": 24
+    },
+    {
+      "unit": "ru_machine_gunner",
+      "count": 3
+    }
+  ],
+  "frontage_m": 250,
+  "notes": "Dismounted infantry of three IFV squads; vehicles not modelled yet."
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ru_tank_section",
+  "name": "Russian tank section",
+  "faction": "ru",
+  "units": [
+    {
+      "unit": "t_90m",
+      "count": 2
+    }
+  ],
+  "frontage_m": 150
+}
