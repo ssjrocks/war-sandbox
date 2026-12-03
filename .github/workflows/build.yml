@@ -145,13 +145,64 @@ jobs:
           echo "$out"
           grep -q "SMOKE OK" <<<"$out"
 
-      - name: Package
-        run: tools/package_release.sh ${{ steps.version.outputs.version }}
+      - name: Package (and sign for the in-game updater)
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          (umask 077; printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key")
+          UPDATE_SIGNING_KEY_FILE="$key" tools/package_release.sh ${{ steps.version.outputs.version }}
+          rm -f "$key"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then test -s release/SHA256SUMS.txt.sig; fi
+
+      # A signed fake "999.0.0" release served from a local feed, so the in-game updater is tested for
+      # real on both platforms: download, signature and checksum checks, file swap.
+      - name: Update-test feed (signed 999.0.0 builds)
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          (umask 077; printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key")
+          cp game/build_info.cfg "$RUNNER_TEMP/build_info.cfg"
+          sed -i 's/^version=.*/version="999.0.0"/' game/build_info.cfg
+          mkdir -p build/upd
+          for p in linux windows; do
+            n=war-sandbox-999.0.0-$p-x86_64
+            mkdir -p "build/upd/$n"
+            if [ $p = linux ]; then out=war-sandbox.x86_64; preset=Linux; else out=war-sandbox.exe; preset=Windows; fi
+            godot --headless --path game --export-release "$preset" "../build/upd/$n/$out"
+          done
+          (cd build/upd && tar -czf war-sandbox-999.0.0-linux-x86_64.tar.gz war-sandbox-999.0.0-linux-x86_64 \
+            && zip -qr war-sandbox-999.0.0-windows-x86_64.zip war-sandbox-999.0.0-windows-x86_64)
+          python3 tools/make_update_feed.py --version 999.0.0 --out update-feed --base-url http://127.0.0.1:8798 \
+            --key "$key" build/upd/*.tar.gz build/upd/*.zip
+          rm -f "$key"
+          cp "$RUNNER_TEMP/build_info.cfg" game/build_info.cfg
+
+      - name: Click-to-update test (Linux)
+        run: |
+          mkdir -p upd-linux && tar -C upd-linux -xzf release/war-sandbox-*-linux-x86_64.tar.gz
+          dir=$(ls -d upd-linux/*/)
+          python3 -m http.server 8798 --bind 127.0.0.1 --directory update-feed > /dev/null 2>&1 &
+          srv=$!; sleep 1
+          out=$("$dir/war-sandbox.x86_64" --headless --quit-after 20000 -- --no-reports \
+            --update-feed=http://127.0.0.1:8798/latest.json --update-now --no-restart 2>&1); echo "$out"
+          kill $srv
+          grep -q "UPDATE-INSTALL ok=true" <<<"$out"
+          out=$("$dir/war-sandbox.x86_64" --headless --quit-after 5000 -- --smoke-test 2>&1); echo "$out"
+          grep -q "game=999.0.0" <<<"$out"
+          ! ls "$dir" | grep -q old-update
 
       - uses: actions/upload-artifact@v4
         with:
           name: release
           path: release/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-feed
+          path: update-feed/
           if-no-files-found: error
 
   smoke-windows:
@@ -170,9 +221,39 @@ jobs:
           Write-Output $out
           if ($out -notmatch "SMOKE OK") { exit 1 }
 
+  update-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: rel
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-feed
+          path: feed
+      - name: Click-to-update test (Windows; running files are renamed aside)
+        shell: pwsh
+        run: |
+          Expand-Archive -Path (Get-ChildItem rel/war-sandbox-*-windows-x86_64.zip).FullName -DestinationPath inst
+          $dir = (Get-ChildItem inst -Directory | Select-Object -First 1).FullName
+          $srv = Start-Process python -ArgumentList "-m","http.server","8798","--bind","127.0.0.1","--directory","feed" -PassThru
+          Start-Sleep 2
+          $exe = Join-Path $dir "war-sandbox.console.exe"
+          $out = & $exe --headless --quit-after 20000 -- --no-reports --update-feed=http://127.0.0.1:8798/latest.json --update-now --no-restart 2>&1 | Out-String
+          Write-Output $out
+          Stop-Process $srv
+          if ($out -notmatch "UPDATE-INSTALL ok=true") { exit 1 }
+          $out2 = & $exe --headless --quit-after 5000 -- --smoke-test 2>&1 | Out-String
+          Write-Output $out2
+          if ($out2 -notmatch "game=999.0.0") { exit 1 }
+          $left = Get-ChildItem $dir -Filter "*.old-update"
+          if ($left) { Write-Output "left over: $($left.Name)"; exit 1 }
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, smoke-windows]
+    needs: [build, smoke-windows, update-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

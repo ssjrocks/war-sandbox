@@ -2,6 +2,27 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Click-to-update (v0.0.3)
+
+The user asked for updates to install with one click instead of opening the download page.
+
+- `game/scripts/app/updater.gd`: download the platform archive from the release → check
+  `SHA256SUMS.txt.sig` (ECDSA P-256 over SHA-256, verified with Godot's `Crypto.verify`) against the
+  public key compiled into the game → check the archive's SHA-256 → unpack (`tar` on Linux,
+  `ZIPReader` on Windows) into `<install>/.update-staging` → move each file in, renaming the file it
+  replaces to `*.old-update` (Windows can rename running files but not overwrite them), rolling back on
+  any error → restart. The next start deletes `*.old-update` and shows "Updated from X to Y".
+- Signing key: generated 2026-12-03, private key in `~/.config/war-sandbox/update-signing-key.pem` (600)
+  and the repo secret `UPDATE_SIGNING_KEY`; never in the repo. Lose it and older builds can't verify new
+  releases (they fall back to the download page). A test pins the embedded public key to the real key.
+- Falls back to the download page in editor runs, read-only folders, and on any failure.
+- Tested locally on Linux with a signed fake 999.0.0 feed (`tools/make_update_feed.py`): good update,
+  restart into the new version, and refusals for an altered archive, a re-hashed archive with the old
+  signature, and an unsigned release. CI repeats the good path on Linux and Windows for every build.
+- Bugs found by those tests: an immediate failure emitted `finished` before the caller awaited it
+  (hang); the restart re-launched the renamed old binary, because `OS.get_executable_path()` follows
+  the rename (it couldn't find its .pck, and Godot showed a "project data" popup on the desktop).
+
 ## 2026-12-03: Spike A part 2: decision, park the 3D Tiles layer
 
 **Decision: real-world maps come from our own open-data pipeline (mapforge + Terrain3D), which works.

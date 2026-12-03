@@ -9,6 +9,10 @@ extends Node
 ##   --report-test=NOTE     send a problem report, print "REPORT sent=true|false" and quit
 ##   --crash-test           crash on purpose via Godot's crash handler (to test crash reports)
 ##   --reports-url=URL      debug builds only: override the report URL
+##   --update-feed=URL      read "latest release" from URL instead of GitHub (tests; updates must
+##                          still carry a valid signature)
+##   --update-now           install an available update without asking, print "UPDATE-INSTALL ..."
+##   --no-restart           with --update-now: quit after installing instead of restarting
 
 const APP_ID := "io.github.ssjrocks.WarSandbox"
 const APP_NAME := "War Sandbox"
@@ -30,7 +34,12 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	_load_build_info()
+	print("%s %s%s on %s" % [APP_NAME, version, " (%s)" % commit if not commit.is_empty() else "", OS.get_name()])
 	settings.load(SETTINGS_PATH)
+	Updater.cleanup_previous()
+	var updated_from := String(settings.get_value("updates", "running_version", ""))
+	if not version.contains("-dev"):
+		save_setting("updates", "running_version", version)
 
 	var no_reports := args.has("no-reports") or args.has("smoke-test")
 	AppReports.init(APP_ID, APP_NAME, version, "" if no_reports else reports_url,
@@ -38,6 +47,9 @@ func _ready() -> void:
 
 	if args.has("check-update"):
 		_cli_check_update()
+		return
+	if args.has("update-now"):
+		_cli_update_now()
 		return
 	if args.has("report-test"):
 		_cli_report_test()
@@ -49,13 +61,15 @@ func _ready() -> void:
 		return
 
 	_build_ui()
+	if not updated_from.is_empty() and updated_from != version and not version.contains("-dev"):
+		_toast_text("Updated from %s to %s." % [updated_from, version])
 	if not settings.get_value("reports", "notice_shown", false):
 		_show_reports_notice()
 	if settings.get_value("updates", "check", true) and not version.contains("-dev"):
 		var uc := UpdateCheck.new()
 		add_child(uc)
 		uc.finished.connect(_on_update_result)
-		uc.check(version)
+		uc.check(version, String(args.get("update-feed", "")))
 
 
 func _load_build_info() -> void:
@@ -83,7 +97,33 @@ func _cli_check_update() -> void:
 		print("UPDATE status=%s latest=%s current=%s error=%s" % [
 			r.get("status"), r.get("latest", "-"), version, r.get("error", "-")])
 		get_tree().quit(0 if r.get("status") != "error" else 1))
-	uc.check(String(args.get("check-update")) if not String(args["check-update"]).is_empty() else version)
+	uc.check(String(args.get("check-update")) if not String(args["check-update"]).is_empty() else version,
+		String(args.get("update-feed", "")))
+
+
+func _cli_update_now() -> void:
+	var uc := UpdateCheck.new()
+	add_child(uc)
+	uc.check(version, String(args.get("update-feed", "")))
+	var r: Dictionary = await uc.finished
+	if r.get("status") != "update":
+		print("UPDATE-INSTALL ok=false reason=no update (status %s, latest %s, current %s)" % [
+			r.get("status"), r.get("latest", "-"), version])
+		get_tree().quit(1)
+		return
+	if not Updater.can_update():
+		print("UPDATE-INSTALL ok=false reason=can't update this build in place (editor run or read-only folder)")
+		get_tree().quit(1)
+		return
+	var up := Updater.new()
+	add_child(up)
+	up.install(r)
+	var res: Array = await up.finished
+	print("UPDATE-INSTALL ok=%s from=%s to=%s message=%s" % [res[0], version, r.get("latest"), res[1]])
+	if res[0] and not args.has("no-restart"):
+		up.restart(PackedStringArray(["--update-now"]))
+		return
+	get_tree().quit(0 if res[0] else 1)
 
 
 func _cli_report_test() -> void:
@@ -179,8 +219,55 @@ func _on_update_result(r: Dictionary) -> void:
 	var d := ConfirmationDialog.new()
 	d.title = "Update available"
 	d.dialog_text = "War Sandbox %s is available (you have %s)." % [r["latest"], version]
-	d.ok_button_text = "Open download page"
 	d.cancel_button_text = "Later"
-	d.confirmed.connect(func() -> void: OS.shell_open(String(r["url"])))
+	if Updater.can_update():
+		d.ok_button_text = "Update now"
+		d.add_button("What's new", false, "notes")
+		d.custom_action.connect(func(_a: StringName) -> void: OS.shell_open(String(r["url"])))
+		d.confirmed.connect(func() -> void: _run_update(r))
+	else:  # editor runs, or a folder we can't write to
+		d.ok_button_text = "Open download page"
+		d.confirmed.connect(func() -> void: OS.shell_open(String(r["url"])))
 	_ui.add_child(d)
 	d.popup_centered()
+
+
+## Downloads, verifies and installs the update with a progress dialog, then restarts the game.
+func _run_update(r: Dictionary) -> void:
+	var d := AcceptDialog.new()
+	d.title = "Updating to %s" % r["latest"]
+	d.get_ok_button().visible = false
+	d.dialog_close_on_escape = false
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(420, 0)
+	var label := Label.new()
+	label.text = "Starting..."
+	var bar := ProgressBar.new()
+	bar.max_value = 1.0
+	box.add_child(label)
+	box.add_child(bar)
+	d.add_child(box)
+	_ui.add_child(d)
+	d.popup_centered()
+	var up := Updater.new()
+	add_child(up)
+	up.progress.connect(func(stage: String, done: int, total: int) -> void:
+		label.text = stage if total <= 0 else "%s: %.1f of %.1f MB" % [stage, done / 1048576.0, total / 1048576.0]
+		bar.value = float(done) / total if total > 0 else 0.0)
+	up.install(r)
+	var res: Array = await up.finished
+	if res[0]:
+		label.text = "%s Restarting..." % res[1]
+		bar.value = 1.0
+		await get_tree().create_timer(1.0).timeout
+		up.restart()
+		return
+	d.queue_free()
+	var err := ConfirmationDialog.new()
+	err.title = "Update failed"
+	err.dialog_text = "The update couldn't be installed: %s.\nYour current version is unchanged." % res[1]
+	err.ok_button_text = "Open download page"
+	err.cancel_button_text = "Close"
+	err.confirmed.connect(func() -> void: OS.shell_open(String(r["url"])))
+	_ui.add_child(err)
+	err.popup_centered()

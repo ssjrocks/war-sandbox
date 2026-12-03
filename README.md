@@ -47,11 +47,14 @@ Tests for the simulation core: `cd native && cargo test`. Benchmark:
 
 The game will contact the internet only for:
 
-- **Update check**: at startup a release build asks the GitHub API for this repository's latest
-  release (`api.github.com/repos/ssjrocks/war-sandbox/releases/latest`) and offers a link to the
-  download page if it's newer. Nothing about you or your PC is sent beyond what any web request
-  carries (your IP address, reaching GitHub). To turn it off, set `check=false` under `[updates]` in
-  the game's `settings.cfg` (a settings screen comes later).
+- **Update check and updates**: at startup a release build asks the GitHub API for this repository's
+  latest release (`api.github.com/repos/ssjrocks/war-sandbox/releases/latest`). If it's newer, the game
+  offers **Update now**: it downloads your platform's archive from that GitHub release, checks it
+  against the release's checksum list and that list's signature (the release key is built into the
+  game, so altered or unsigned downloads are refused), swaps the files in its folder and restarts. If the
+  folder isn't writable or anything fails, your version stays as it was and the download page is offered.
+  Nothing about you or your PC is sent beyond what any web request carries (your IP address, reaching
+  GitHub). To turn the check off, set `check=false` under `[updates]` in the game's `settings.cfg`.
 - **Error reports**: after a crash (sent on the next start), on an engine or script error (at most 10
   per run), or when you press "Report a problem", the game sends a report to the developer's server
   (`ssjrocks.com/api/reports/`). A report contains: the game version; OS name, version and kernel;
@@ -70,6 +73,23 @@ Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 ## Release notes
 
 Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.0.3 (2026-12-03): click to update
+
+![The update dialog: "War Sandbox 999.0.0 is available (you have 0.0.3)" with What's new, Later and Update now](docs/images/v0.0.3_update_dialog.png)
+
+- **Update now** downloads, verifies and installs a new version and restarts the game; no more
+  downloading and unpacking by hand. From this version on, updates are one click.
+- Releases are **signed**: the game checks the release's checksum list against a key built into it
+  and refuses anything altered or unsigned, leaving your version untouched.
+- Works on Linux and Windows (Windows renames running files aside and tidies them up on the next start).
+  CI tests a real update on both for every build.
+- After an update, the game says so once:
+
+  ![After the automatic restart: "Updated from 0.0.3 to 999.0.0" (a test release)](docs/images/v0.0.3_updated_restarted.png)
+
+  (Screenshots are from a local test with a fake version 999.0.0.)
+- Note: v0.0.2 and older can only open the download page, so updating *to* 0.0.3 is the last manual one.
 
 ### v0.0.2 (2026-12-03): real terrain
 
