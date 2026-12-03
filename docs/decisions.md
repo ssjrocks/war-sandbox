@@ -2,6 +2,134 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Update check and error reports
+
+- **Update check** (`game/scripts/app/update_check.gd`): GitHub "latest release" API; release builds
+  only; dialog with a link to the download page. In-place updating is left for later.
+  Verified against the live API: "none" (no releases yet).
+- **Error reports**: a new **Godot client in `~/dev/app-reports/godot/`** (copied unchanged into
+  `game/scripts/app/appreports.gd` with `tools/add-to-godot-app.sh`), not the C++ client the plan named.
+  Reason: Godot already has a crash handler on both platforms that writes signal + backtrace to its log;
+  a second native signal/SEH handler would fight it, and the C++ client is POSIX-only. The Godot client
+  sends the same schema-1 reports. Crash reports come from the previous log after an unclean exit;
+  engine errors (incl. Rust panics printed by godot-rust) come through a `Logger`; "Report a problem"
+  sends the current log. The URL comes from CI (`build_info.cfg`, repo secret `APPREPORTS_URL`), so
+  builds from source send nothing.
+- Verified: a labelled problem report reached ssjrocks.com with note, device info and log (deleted
+  afterwards with `app-reports delete`); crash detection with a simulated crash dump delivered a
+  `NativeCrash (signal 11)` report with grouped frames to a local test receiver; the first-start
+  notice and "Report a problem" button render. Found and fixed on the way: sysfs files can't be read
+  with `get_as_text()`; `OS.get_version()` is the distro version, not the kernel; `init()` must take the
+  player's choice before looking for a crash; nothing is queued when there's no URL.
+- Not yet verified: that Godot's real crash handler writes its dump into `godot.log`
+  (`--crash-test`, blocked by auto mode, needs the user's OK), and anything on Windows.
+
+## 2026-12-03: Spike D, model and soldier import path
+
+**Result: passes. Both halves work end to end with $0, open-licence inputs.**
+
+Vehicle (`tools/blender/standin_vehicle.py`, `tools/blender/validate_model.py`,
+`game/scripts/units/turret_rig.gd`, `game/spikes/vehicle_spike.tscn`):
+- A Blender script builds stand-in tracked vehicles from catalogue dimensions, following the node
+  convention (`hull`, `turret`, `gun`, `muzzle_0`, `track_*`, `wheel_*`, `hit_*`).
+- The validator checks any glTF against the convention (names, metres, forward axis, on the ground,
+  triangles) and caught a real fault (tracks floating 10 cm).
+- `TurretRig` wires a model up by node names alone. The stand-in MBT tracked a target circling at
+  300 m to 0.25° (median, worst 0.38°) after acquisition and fired tracers from the muzzle.
+  Screenshot: `docs/images/spikeD_vehicle.png`.
+
+Soldier (`tools/blender/mpfb_soldier.py`, `game/tools/setup_retarget.gd`, `game/spikes/soldier_spike.tscn`):
+- Body: MPFB 2.0.18 (MakeHuman for Blender, CC0 output), "game_engine" rig (53 bones, Unreal
+  mannequin names), uniform-colour stand-in material. No clothes or gear yet.
+- Animation: Quaternius Universal Animation Library, Standard (CC0, OpenGameArt): 46 clips:
+  idle/walk/jog/sprint, crouch, death, hits, roll, driving, pistol aim/shoot/reload. **No rifle
+  clips** in the free tier: rifle handling needs IK on the arms or our own clips.
+- Retargeting: both skeletons mapped to Godot's `SkeletonProfileHumanoid` (all 53 bones), renamed
+  to `%GeneralSkeleton`, so any mapped clip plays on any mapped body. Walk on the MPFB soldier
+  matches the mannequin (feet 0.07–0.32 m vs 0.10–0.35 m). `LookAtModifier3D` turns the head onto a
+  moving target on top of the animation. Screenshot: `docs/images/spikeD_soldier_walk.png`.
+
+Gotchas found (all fixed in the scripts):
+- MPFB `create_human(feet_on_ground=True)` lifts the mesh but the rig is fitted from the original
+  coordinates, 0.75 m too low. Build at native height, then shift vertices *and* edit bones.
+- Godot's humanoid retarget import drops the armature node's translation without moving the bones,
+  so any lift must be in the bone and vertex data, not an object transform.
+- Rest poses differ (MPFB A-pose, Quaternius T-pose): enable
+  `retarget/rest_fixer/fix_silhouette/enable`, or arms and legs come out bent.
+- MPFB keeps the body shape in shape keys; glTF export can't apply modifiers then, so bake with
+  `ExportService.bake_modifiers_remove_helpers()` first (it also drops helper geometry).
+- `setup_retarget.gd` reads joint names from the .glb itself, so it can be re-run after an import
+  has renamed the bones.
+- Skeleton modifiers apply after `_process`; read modified poses from `skeleton_updated`.
+
+## 2026-12-03: Spike A, 3D Tiles for Godot (part 1, no access token)
+
+**Result: the plugin works on Godot 4.7.2 / Linux; the real test (Cesium ion or Google tiles at the
+Suwałki Gap) waits for a free access token.**
+
+Separate project `spikes/tiles3d/` (plugin pinned in `spikes/tiles3d/addons.lock.json`, v1.0.1
+Linux + Windows builds), so the plugin doesn't load into the game.
+
+- Loads on 4.7.2 (two harmless "constant already registered" errors). Classes: `CesiumGeoreference`
+  (lat/lon/alt origin, `CartographicOrigin`/`TrueOrigin`), `Cesium3DTileset` (`FromCesiumIon` asset ID
+  or `FromUrl`, screen-space error, `create_physics_meshes`), `CesiumGDConfig` (`accessToken`).
+- Streams Cesium's public sample tileset over HTTPS and renders it correctly (Stanford dragon,
+  102,880 triangles, ~5,000 FPS, 78 MB VRAM). The Linux "grey screen" issue (#138) did not show up.
+  Screenshot: `docs/images/spikeA_sample.png`.
+- Tile selection is driven by us: each frame call
+  `tileset.update_tileset(globe.get_tx_engine_to_ecef() * camera.global_transform)`.
+- **Quirks:** `is_initial_loading_finished()` never turns true (use rendered triangles instead).
+  The sample appeared 14 m across at (96, 324, 374) m instead of ~1.4 km at (0, 504, 0) as its root
+  transform says, so check georeferencing against our own DEM before relying on it.
+- Not yet tested: ion terrain/imagery, Google Photorealistic tiles, the Windows build, taking the
+  access token (`CesiumGDConfig` API unclear).
+
+Needed from the user: a free Cesium ion account token (ion.cesium.com, Community plan), optionally a
+Google Maps Platform key with the Map Tiles API enabled (1,000 free sessions/month, needs billing set up).
+
+## 2026-12-03: Spike B, real elevation in Terrain3D
+
+**Result: passes for elevation; vegetation and land cover not yet tried (Phase 4).**
+
+Pipeline: `tools/mapforge/dem_to_heightmap.py` (Copernicus GLO-30 → local transverse Mercator grid
+centred on the map) → `game/tools/import_heightmap.gd` (Terrain3D regions) → `game/spikes/terrain_spike.tscn`.
+
+Test map: 8 × 8 km at 1 m spacing (8192² samples) centred on Sejny, Poland (54.1067 N, 23.3456 E).
+
+| Measure | Result |
+|---|---|
+| mapforge (download cached) | 1.7 s, 0.9 GB RAM; heights 116–173 m |
+| Terrain3D import | 2.0 s; 64 regions of 1024 m; 207 MB on disk |
+| Terrain3D vs mapforge heights at check points | 0.0000 m |
+| Sim (`WarSim.create_world`) vs Terrain3D, off-grid points | ≤ 0.023 m (bilinear vs triangles) |
+| Sim loading the same heights | 0.3 s |
+| FPS, 2 km overview / 250 m oblique / 2 m ground | 788 / 763 / 832 (p99 1.4–1.7 ms) |
+| VRAM | 1.15 GB |
+
+FPS measured while another program held ~6.5 GB of GPU memory, so treat it as a lower bound.
+Screenshots: `docs/images/spikeB_*.png`.
+
+Findings:
+- **Copernicus DEM is a surface model (DSM):** forest canopy and buildings are part of the "ground".
+  The preview shows forest blocks ~20 m proud with cliff-like edges. For real maps we need bare ground:
+  Poland publishes a 1 m terrain model (NMT, Geoportal, free), or subtract canopy height using an
+  open canopy-height map (e.g. the CC-BY 4.0 Meta/WRI 1 m or ETH 10 m products) with the land-cover
+  forest mask. FABDEM is CC-BY-NC, so it's not allowed. Decide in Phase 4.
+- Terrain3D: setting `Terrain3D.region_size` is ignored; use `data.change_region_size()` after the
+  node has been in the tree for a frame (`terrain.data` is null until then).
+- Terrain3D auto-shader: the *base* texture shows on slopes and the *overlay* on flat ground.
+
+## Known issues
+
+- **Godot 4.7.2 crashes on exit after a fresh `--import`** on this PC (Ubuntu 26.04): SIGSEGV in
+  Godot's own cleanup, then abort, exit 134. It happens with or without our extension and Terrain3D,
+  and with a clean config dir; CI (Ubuntu 24.04) didn't hit it. The import has finished by then, and a
+  second run exits 0, so `tools/godot_import.sh` runs it twice and uses the second result.
+  If a GDExtension in the project fails to load (e.g. the debug library wasn't built), *every*
+  import crashes on exit, so CI builds the Linux debug library for the editor import too.
+- **SceneTree scripts idle forever on a script error** (the error stops `_initialize` before
+  `quit()`). Tool scripts start a watchdog timer that quits with an error.
+
 ## 2026-12-02: Spike C, scale (sim and rendering)
 
 **Result: passes with large headroom.** Measured on the dev PC (Intel Core Ultra 9 285K, RTX 5080).

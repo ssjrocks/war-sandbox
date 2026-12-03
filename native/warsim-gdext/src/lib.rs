@@ -35,21 +35,30 @@ impl WarSim {
         self.sim = Some(Sim::new(SimConfig::default(), terrain, seed as u64));
     }
 
-    /// New battle on given heights: `depth` rows of `width` samples, `cell_m` apart, centred on
-    /// the origin. Returns false (and reports why) if the data doesn't fit.
+    /// New battle on given heights: `depth` rows of `width` samples, `cell_m` apart, with sample
+    /// (0, 0) at world (`origin_x`, `origin_z`) — the same layout mapforge writes.
+    /// Returns false (and reports why) if the data doesn't fit.
     #[func]
+    #[allow(clippy::too_many_arguments)]
     fn create_world(
         &mut self,
         heights: PackedFloat32Array,
         width: i64,
         depth: i64,
         cell_m: f32,
+        origin_x: f32,
+        origin_z: f32,
         seed: i64,
     ) -> bool {
         let (w, d) = (width.max(0) as usize, depth.max(0) as usize);
-        let ox = -((w.max(1) - 1) as f32) * cell_m * 0.5;
-        let oz = -((d.max(1) - 1) as f32) * cell_m * 0.5;
-        match Heightfield::new(w, d, cell_m, ox, oz, heights.as_slice().to_vec()) {
+        match Heightfield::new(
+            w,
+            d,
+            cell_m,
+            origin_x,
+            origin_z,
+            heights.as_slice().to_vec(),
+        ) {
             Ok(terrain) => {
                 self.sim = Some(Sim::new(SimConfig::default(), terrain, seed as u64));
                 true

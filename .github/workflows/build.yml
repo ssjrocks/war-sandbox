@@ -64,8 +64,18 @@ jobs:
         working-directory: native
         run: cargo test -p warsim
 
-      - name: Build native extension (release, Linux + Windows)
-        run: tools/build_native.sh release all
+      - name: Build native extension (release for Linux + Windows; debug for the editor import)
+        run: |
+          tools/build_native.sh release all
+          tools/build_native.sh debug linux
+
+      - uses: actions/cache@v4
+        with:
+          path: build/cache
+          key: addons-${{ hashFiles('tools/addons.lock.json') }}
+
+      - name: Fetch pinned add-ons
+        run: python3 tools/fetch_addons.py
 
       - uses: actions/cache@v4
         id: godot-cache
@@ -95,13 +105,27 @@ jobs:
           t=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           mkdir -p "$t" && cp ~/godot/templates/* "$t/"
 
+      - name: Build info (version, commit, report URL)
+        env:
+          APPREPORTS_URL: ${{ secrets.APPREPORTS_URL }}
+        run: |
+          printf '[build]\nversion="%s"\ncommit="%s"\nreports_url="%s"\n' \
+            "${{ steps.version.outputs.version }}" "${GITHUB_SHA::7}" "$APPREPORTS_URL" > game/build_info.cfg
+          grep -c reports_url game/build_info.cfg
+
       - name: Import and export
         run: |
-          godot --headless --path game --import
+          tools/godot_import.sh
           mkdir -p build/linux build/windows
           godot --headless --path game --export-release "Linux" ../build/linux/war-sandbox.x86_64
           godot --headless --path game --export-release "Windows" ../build/windows/war-sandbox.exe
           ls -la build/linux build/windows
+
+      - name: GDScript tests
+        run: |
+          out=$(godot --headless --path game --script res://tests/run_tests.gd -- --no-reports 2>&1)
+          echo "$out" | grep -E "TESTS|FAIL"
+          grep -q "TESTS OK" <<<"$out"
 
       - name: Smoke test (Linux export)
         run: |

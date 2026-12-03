@@ -23,3 +23,12 @@ __pycache__/
 *.swp
 .vscode/
 .idea/
+# Generated maps and spike data inside the Godot project
+game/maps/
+game/spikes/data/
+# Spike A: fetched plugin and Godot cache
+spikes/tiles3d/bin/
+spikes/tiles3d/addons/
+spikes/tiles3d/.godot/
+# Written by CI before export (version, commit, report URL)
+game/build_info.cfg
