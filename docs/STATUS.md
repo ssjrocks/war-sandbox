@@ -15,7 +15,7 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 6. Spike B: real elevation in Terrain3D | Done for elevation; vegetation/land cover deferred to Phase 4 |
 | 7. Spike C: scale | Done |
 | 8. Spike D: model + soldier import path | Done (stand-in vehicle + validator + turret rig; MPFB soldier with retargeted CC0 animation and head IK) |
-| 9. Add-ons: update check, error reports | Not started |
+| 9. Add-ons: update check, error reports | Done except: a real Godot crash dump (`--crash-test`) and Windows not yet tried; app-reports PR #1 (Godot client) waits for merge |
 | 10. Tag v0.0.1 | Not started |
 
 ## Dev machine (not in the repo)

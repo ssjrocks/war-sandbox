@@ -2,6 +2,28 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Update check and error reports
+
+- **Update check** (`game/scripts/app/update_check.gd`): GitHub "latest release" API; release builds
+  only; dialog with a link to the download page. In-place updating is left for later.
+  Verified against the live API: "none" (no releases yet).
+- **Error reports**: a new **Godot client in `~/dev/app-reports/godot/`** (copied unchanged into
+  `game/scripts/app/appreports.gd` with `tools/add-to-godot-app.sh`), not the C++ client the plan named.
+  Reason: Godot already has a crash handler on both platforms that writes signal + backtrace to its log;
+  a second native signal/SEH handler would fight it, and the C++ client is POSIX-only. The Godot client
+  sends the same schema-1 reports. Crash reports come from the previous log after an unclean exit;
+  engine errors (incl. Rust panics printed by godot-rust) come through a `Logger`; "Report a problem"
+  sends the current log. The URL comes from CI (`build_info.cfg`, repo secret `APPREPORTS_URL`), so
+  builds from source send nothing.
+- Verified: a labelled problem report reached ssjrocks.com with note, device info and log (deleted
+  afterwards with `app-reports delete`); crash detection with a simulated crash dump delivered a
+  `NativeCrash (signal 11)` report with grouped frames to a local test receiver; the first-start
+  notice and "Report a problem" button render. Found and fixed on the way: sysfs files can't be read
+  with `get_as_text()`; `OS.get_version()` is the distro version, not the kernel; `init()` must take the
+  player's choice before looking for a crash; nothing is queued when there's no URL.
+- Not yet verified: that Godot's real crash handler writes its dump into `godot.log`
+  (`--crash-test`, blocked by auto mode, needs the user's OK), and anything on Windows.
+
 ## 2026-12-03: Spike D, model and soldier import path
 
 **Result: passes. Both halves work end to end with $0, open-licence inputs.**
