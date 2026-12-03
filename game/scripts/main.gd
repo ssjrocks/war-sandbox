@@ -159,9 +159,10 @@ func _process(delta: float) -> void:
 		sim_us.append(float(sim.stats()["last_step_usec"]) / ticks)
 	var alpha := accumulator / tick_s
 	views.sync(alpha)
-	tracers.instance_count = sim.projectile_count()
+	var tracer_buf: PackedFloat32Array = sim.projectile_multimesh_buffer(TRACER_LENGTH)
+	tracers.instance_count = tracer_buf.size() / 16
 	if tracers.instance_count > 0:
-		tracers.buffer = sim.projectile_multimesh_buffer(TRACER_LENGTH)
+		tracers.buffer = tracer_buf
 	var events: PackedFloat32Array = sim.take_events()
 	var s: Dictionary = sim.stats()
 	fx.handle(events)
@@ -203,12 +204,12 @@ func _set_speed(index: int) -> void:
 func _tracer_multimesh() -> MultiMesh:
 	var m := BoxMesh.new()
 	m.size = Vector3(0.15, 0.15, 1.0)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.85, 0.4)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/fx/tracer.gdshader")
 	m.material = mat
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
 	mm.mesh = m
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
@@ -259,6 +260,8 @@ func _camera_view(name: String) -> void:
 			cam.look_from(c + Vector3(-DemoBattle.INFANTRY_X + 2.0, 0, 8.0), deg_to_rad(65.0), deg_to_rad(16.0), 14.0)
 		"enemy_close":
 			cam.look_from(c + Vector3(DemoBattle.INFANTRY_X - 2.0, 0, 8.0), deg_to_rad(-65.0), deg_to_rad(18.0), 16.0)
+		"crossfire":
+			cam.look_from(c + Vector3(0, 0, 0), deg_to_rad(0.0), deg_to_rad(10.0), 130.0)
 		"tanks":
 			cam.look_from(c + Vector3(-DemoBattle.TANK_X, 0, DemoBattle.TANK_Z - 40.0), deg_to_rad(-120.0), deg_to_rad(14.0), 38.0)
 		_:

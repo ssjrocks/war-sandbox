@@ -3,7 +3,20 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 1 done (v0.1.0, first fight); next: 2 (real combat model)
+## Current phase: 2 (real combat model), in progress
+
+| Phase 2 step | State |
+|---|---|
+| 1. Ballistics: G1/G7 drag, aim tables, tracer belts | Done (`native/warsim/src/ballistics.rs`) |
+| 2. Scenario format and headless battle runner, regression scenarios in CI | Next |
+| 3. Infantry: groups, suppression, morale, wounds, stances, cover | |
+| 4. Sensors: detection, contact sharing, smoke, night/thermal, fog-of-war view | |
+| 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | |
+| 6. ROE with inheritance (team, group, unit) and its panel | |
+| 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | |
+| 8. Release v0.2.0 (v0.1.x releases along the way) | |
+
+## Phase 1: done (v0.1.0, first fight)
 
 Phase 0 (foundation, v0.0.1 to v0.0.3) is done: see the release notes in README.md and decisions.md.
 

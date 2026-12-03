@@ -4,6 +4,7 @@
 //! Plain Rust with no engine dependency, so it can be tested, benchmarked and run headless.
 //! Coordinates follow Godot: X east, Y up, Z south, metres.
 
+pub mod ballistics;
 pub mod catalogue;
 pub mod heightfield;
 pub mod rng;

@@ -9,8 +9,10 @@
 //! Godot conventions: X east, Y up, Z south, metres; a unit with yaw θ faces (-sin θ, 0, -cos θ).
 
 use crate::Heightfield;
+use crate::ballistics::{self, AimTable, Air, DragModel};
 use crate::catalogue::{
-    AmmoKind, Armour, Catalogue, MobilityKind, MountKind, UnitClass, WeaponClass,
+    AmmoKind, Armour, Catalogue, Drag, MobilityKind, MountKind, TracerColour, UnitClass,
+    WeaponClass,
 };
 use crate::rng::Rng;
 use std::collections::HashMap;
@@ -92,7 +94,9 @@ pub struct AmmoType {
     pub id: String,
     pub kind: AmmoKind,
     pub muzzle_velocity: f32,
-    pub drag_k: f32,
+    pub drag: DragModel,
+    /// Time of flight and drop by range, flown with the simulation's own integrator.
+    pub aim: AimTable,
     pub damage: f32,
     pub penetration_mm: f32,
     pub penetration_loss_per_m: f32,
@@ -104,6 +108,10 @@ pub struct MountType {
     pub weapon: usize,
     pub ammo: usize,
     pub rounds: u32,
+    /// 0 = no tracers, 1 = every round, n = one round in n.
+    pub tracer_every: u32,
+    /// Tracer colour code: 1 red, 2 green, 3 white.
+    pub tracer_colour: u8,
 }
 
 /// A unit type ready for the simulation (speeds in m/s).
@@ -144,6 +152,7 @@ pub struct MountState {
     stock: u32,
     target: u32,
     retarget_in: f32,
+    fired: u32,
     /// Where this mount last aimed (for turret and weapon visuals).
     pub aim: [f32; 3],
     pub has_aim: bool,
@@ -288,6 +297,9 @@ pub struct Sim {
     p_ttl: Vec<f32>,
     p_team: Vec<u8>,
     p_ammo: Vec<u16>,
+    /// 0 = not a tracer, else the tracer's colour code (see MountType::tracer_colour).
+    p_tracer: Vec<u8>,
+    air: Air,
     grid: Grid,
     events: Vec<Event>,
     stats: Stats,
@@ -296,6 +308,19 @@ pub struct Sim {
 impl Sim {
     pub fn new(cfg: SimConfig, terrain: Heightfield, catalogue: Catalogue, seed: u64) -> Self {
         let grid = Grid::new(&terrain, cfg.grid_cell);
+        let mean_height = |t: &Heightfield| {
+            let n = 16;
+            let mut sum = 0.0;
+            for i in 0..n {
+                for j in 0..n {
+                    let x = t.min_x() + (t.max_x() - t.min_x()) * (i as f32 + 0.5) / n as f32;
+                    let z = t.min_z() + (t.max_z() - t.min_z()) * (j as f32 + 0.5) / n as f32;
+                    sum += t.height_at(x, z);
+                }
+            }
+            sum / (n * n) as f32
+        };
+        let air = Air::standard_at(mean_height(&terrain));
         let mut sim = Self {
             cfg,
             terrain,
@@ -313,6 +338,8 @@ impl Sim {
             p_ttl: Vec::new(),
             p_team: Vec::new(),
             p_ammo: Vec::new(),
+            p_tracer: Vec::new(),
+            air,
             grid,
             events: Vec::new(),
             stats: Stats::default(),
@@ -335,17 +362,47 @@ impl Sim {
             .enumerate()
             .map(|(i, k)| (k.as_str(), i))
             .collect();
+        // Aim tables reach a bit past the longest weapon that fires each round.
+        let mut reach: HashMap<&str, f32> = HashMap::new();
+        for w in cat.weapons.values() {
+            for a in &w.ammo {
+                let r = reach.entry(a.as_str()).or_insert(0.0);
+                *r = r.max(w.max_range_m);
+            }
+        }
+        let h = self.cfg.tick / self.cfg.projectile_substeps.max(1) as f32;
+        let air = self.air;
         self.ammo = cat
             .ammo
             .values()
-            .map(|a| AmmoType {
-                id: a.id.clone(),
-                kind: a.kind,
-                muzzle_velocity: a.muzzle_velocity_mps,
-                drag_k: a.drag_k,
-                damage: a.damage,
-                penetration_mm: a.penetration_mm,
-                penetration_loss_per_m: a.penetration_loss_per_km / 1000.0,
+            .map(|a| {
+                let drag = match a.drag {
+                    Drag::G1 { bc } => DragModel::Standard {
+                        table: ballistics::G1,
+                        bc: bc * ballistics::BC_LB_PER_IN2_TO_KG_PER_M2,
+                    },
+                    Drag::G7 { bc } => DragModel::Standard {
+                        table: ballistics::G7,
+                        bc: bc * ballistics::BC_LB_PER_IN2_TO_KG_PER_M2,
+                    },
+                    Drag::Constant { k } => DragModel::Constant { k },
+                };
+                let max_range = reach
+                    .get(a.id.as_str())
+                    .copied()
+                    .unwrap_or(1000.0)
+                    .max(500.0)
+                    * 1.3;
+                AmmoType {
+                    id: a.id.clone(),
+                    kind: a.kind,
+                    muzzle_velocity: a.muzzle_velocity_mps,
+                    drag,
+                    aim: AimTable::build(a.muzzle_velocity_mps, &drag, &air, h, max_range, 10.0),
+                    damage: a.damage,
+                    penetration_mm: a.penetration_mm,
+                    penetration_loss_per_m: a.penetration_loss_per_km / 1000.0,
+                }
             })
             .collect();
         self.weapons = cat
@@ -380,6 +437,12 @@ impl Sim {
                         weapon: weapon_index[m.weapon.as_str()],
                         ammo: ammo_index.get(ammo_id).copied().unwrap_or(0),
                         rounds,
+                        tracer_every: m.tracer_every,
+                        tracer_colour: match m.tracer_colour {
+                            TracerColour::Red => 1,
+                            TracerColour::Green => 2,
+                            TracerColour::White => 3,
+                        },
                     }
                 })
                 .collect();
@@ -453,6 +516,15 @@ impl Sim {
     pub fn projectile_ammo(&self) -> &[u16] {
         &self.p_ammo
     }
+    /// Each projectile's tracer colour code: 0 = not a tracer (can't be seen in flight), 1 red,
+    /// 2 green, 3 white.
+    pub fn projectile_tracers(&self) -> &[u8] {
+        &self.p_tracer
+    }
+    /// The air the rounds fly through.
+    pub fn air(&self) -> Air {
+        self.air
+    }
     /// Events since the last call.
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
@@ -484,6 +556,7 @@ impl Sim {
                     stock: m.rounds - in_mag,
                     target: NO_TARGET,
                     retarget_in: self.rng.range(0.0, self.cfg.retarget_interval),
+                    fired: 0,
                     aim: [0.0; 3],
                     has_aim: false,
                 }
@@ -840,14 +913,9 @@ impl Sim {
         let (dx, dy, dz) = (to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]);
         let range = (dx * dx + dz * dz).sqrt().max(0.1);
         let a = &self.ammo[mt.ammo];
-        let (v, k) = (a.muzzle_velocity, a.drag_k);
-        // Time of flight with drag: x(t) = ln(1 + k v t) / k  =>  t = (e^{kR} - 1) / (k v).
-        let tof = if k > 0.0 {
-            ((k * range).exp() - 1.0) / (k * v)
-        } else {
-            range / v
-        };
-        let drop = 0.5 * GRAVITY * tof * tof;
+        let v = a.muzzle_velocity;
+        // Fire control knows the round's drop at this range (from its aim table).
+        let (_, drop, _) = a.aim.at(range);
         // Soldiers add their own aiming error, more on the move; vehicle guns are stabilised.
         let err = if ty.vehicle {
             w.dispersion
@@ -876,7 +944,14 @@ impl Sim {
         ];
         let vel = [dir[0] * v, dir[1] * v, dir[2] * v];
         let team = self.units[shooter].team;
-        self.spawn_projectile(pos, vel, team, mt.ammo as u16);
+        let st = &mut self.units[shooter].mounts[mount];
+        st.fired += 1;
+        let tracer = if mt.tracer_every > 0 && st.fired.is_multiple_of(mt.tracer_every) {
+            mt.tracer_colour
+        } else {
+            0
+        };
+        self.spawn_projectile(pos, vel, team, mt.ammo as u16, tracer);
         if !vehicle {
             self.units[shooter].heading = (-dx).atan2(-dz); // soldiers face what they shoot at
         }
@@ -893,13 +968,21 @@ impl Sim {
         self.stats.shots += 1;
     }
 
-    pub(crate) fn spawn_projectile(&mut self, pos: [f32; 3], vel: [f32; 3], team: u8, ammo: u16) {
+    pub(crate) fn spawn_projectile(
+        &mut self,
+        pos: [f32; 3],
+        vel: [f32; 3],
+        team: u8,
+        ammo: u16,
+        tracer: u8,
+    ) {
         self.p_pos.push(pos);
         self.p_vel.push(vel);
         self.p_origin.push(pos);
         self.p_ttl.push(self.cfg.projectile_ttl);
         self.p_team.push(team);
         self.p_ammo.push(ammo);
+        self.p_tracer.push(tracer);
     }
 
     fn update_projectiles(&mut self) {
@@ -912,15 +995,10 @@ impl Sim {
             let mut p = self.p_pos[j];
             let mut v = self.p_vel[j];
             let ammo = self.p_ammo[j] as usize;
-            let k = self.ammo[ammo].drag_k;
+            let drag = self.ammo[ammo].drag;
             for _ in 0..n_sub {
-                let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                v = [
-                    v[0] - k * speed * v[0] * h,
-                    v[1] - (GRAVITY + k * speed * v[1]) * h,
-                    v[2] - k * speed * v[2] * h,
-                ];
-                let np = [p[0] + v[0] * h, p[1] + v[1] * h, p[2] + v[2] * h];
+                let np;
+                (np, v) = ballistics::step(p, v, &drag, &self.air, h);
                 if let Some((u, at, face)) = self.find_hit(p, np, self.p_team[j]) {
                     self.apply_hit(u, j, at, face, v);
                     remove = true;
@@ -955,6 +1033,7 @@ impl Sim {
                 self.p_ttl.swap_remove(j);
                 self.p_team.swap_remove(j);
                 self.p_ammo.swap_remove(j);
+                self.p_tracer.swap_remove(j);
             } else {
                 self.p_pos[j] = p;
                 self.p_vel[j] = v;
@@ -1184,9 +1263,9 @@ mod tests {
     #[test]
     fn projectile_drops_like_gravity_without_drag() {
         let mut s = flat_sim(Catalogue::builtin_test());
-        s.ammo[0].drag_k = 0.0;
+        s.ammo[0].drag = DragModel::Constant { k: 0.0 };
         s.cfg.projectile_substeps = 8;
-        s.spawn_projectile([-900.0, 100.0, 0.0], [800.0, 0.0, 0.0], 0, 0);
+        s.spawn_projectile([-900.0, 100.0, 0.0], [800.0, 0.0, 0.0], 0, 0, 0);
         for _ in 0..10 {
             s.step(); // 0.5 s
         }
@@ -1203,7 +1282,7 @@ mod tests {
     #[test]
     fn drag_slows_bullets() {
         let mut s = flat_sim(Catalogue::builtin_test());
-        s.spawn_projectile([-900.0, 100.0, 0.0], [900.0, 0.0, 0.0], 0, 0);
+        s.spawn_projectile([-900.0, 100.0, 0.0], [900.0, 0.0, 0.0], 0, 0, 0);
         for _ in 0..10 {
             s.step();
         }
@@ -1257,6 +1336,79 @@ mod tests {
             "at {p:?}"
         );
         assert_eq!(s.units()[u as usize].order, Order::Hold);
+    }
+
+    #[test]
+    fn perfect_shooters_hit_at_range() {
+        // No dispersion and no aiming error: fire control must put rounds on a standing target at
+        // every range, on flat ground and up a slope rising 30 m.
+        for (range, rise) in [(150.0f32, 0.0f32), (450.0, 0.0), (480.0, 30.0)] {
+            let terrain = Heightfield::from_fn(1001, 1001, 2.0, move |x, _| {
+                ((x + range / 2.0) / range).clamp(0.0, 1.0) * rise
+            });
+            let cfg = SimConfig {
+                infantry_aim_error: 0.0,
+                ..SimConfig::default()
+            };
+            let mut s = Sim::new(cfg, terrain, real_catalogue(), 5);
+            for w in &mut s.weapons {
+                w.dispersion = 0.0;
+            }
+            s.spawn(
+                "us_rifleman",
+                0,
+                -range / 2.0,
+                0.0,
+                -std::f32::consts::FRAC_PI_2,
+            )
+            .unwrap();
+            let target = s
+                .spawn(
+                    "ru_rifleman",
+                    1,
+                    range / 2.0,
+                    0.0,
+                    std::f32::consts::FRAC_PI_2,
+                )
+                .unwrap();
+            s.units[target as usize].hp = 1e9; // keep the target standing
+            s.units[target as usize].mounts.clear(); // and quiet
+            for _ in 0..200 {
+                s.step();
+            }
+            let st = s.stats();
+            assert!(st.shots >= 5, "{range} m: {st:?}");
+            assert!(
+                st.hits * 10 >= st.shots * 9,
+                "{range} m, rise {rise} m: {} of {} shots hit",
+                st.hits,
+                st.shots
+            );
+        }
+    }
+
+    #[test]
+    fn tracers_follow_the_belt_mix() {
+        let mut s = flat_sim(real_catalogue());
+        s.spawn(
+            "us_machine_gunner",
+            0,
+            -150.0,
+            0.0,
+            -std::f32::consts::FRAC_PI_2,
+        )
+        .unwrap();
+        s.spawn("ru_rifleman", 1, 150.0, 0.0, std::f32::consts::FRAC_PI_2)
+            .unwrap();
+        let (mut rounds, mut tracers) = (0, 0);
+        for _ in 0..200 {
+            s.step();
+            rounds += s.projectile_tracers().len();
+            tracers += s.projectile_tracers().iter().filter(|t| **t > 0).count();
+        }
+        assert!(rounds > 0);
+        let share = tracers as f32 / rounds as f32;
+        assert!((0.12..0.3).contains(&share), "tracer share {share}");
     }
 
     #[test]

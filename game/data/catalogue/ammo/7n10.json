@@ -4,9 +4,13 @@
   "kind": "ball",
   "calibre_mm": 5.45,
   "muzzle_velocity_mps": 880,
-  "drag_k": 0.0016,
+  "drag": {
+    "model": "g7",
+    "bc": 0.168
+  },
   "damage": 55,
   "sources": [
-    "https://en.wikipedia.org/wiki/5.45%C3%9739mm"
+    "https://en.wikipedia.org/wiki/5.45%C3%9739mm",
+    "G7 BC 0.168: US Army BRL figure for 7N6, which has practically the same external ballistics as 7N10 (https://en.wikipedia.org/wiki/5.45%C3%9739mm)"
   ]
 }

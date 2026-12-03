@@ -165,6 +165,18 @@
         "kind": {
           "$ref": "#/$defs/MountKind"
         },
+        "tracer_colour": {
+          "description": "Colour the tracers burn (NATO small-arms tracers are red, Russian ones green).",
+          "$ref": "#/$defs/TracerColour",
+          "default": "red"
+        },
+        "tracer_every": {
+          "description": "Tracer mix: 0 = none, 1 = every round (e.g. APFSDS-T), 5 = one in five (a machine-gun belt).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
         "weapon": {
           "type": "string"
         }
@@ -193,6 +205,14 @@
           "type": "string",
           "const": "coax"
         }
+      ]
+    },
+    "TracerColour": {
+      "type": "string",
+      "enum": [
+        "red",
+        "green",
+        "white"
       ]
     },
     "UnitClass": {

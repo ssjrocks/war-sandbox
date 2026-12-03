@@ -22,7 +22,8 @@
       "weapon": "m240b",
       "ammo_load": {
         "m80": 600
-      }
+      },
+      "tracer_every": 5
     }
   ],
   "in_service": [

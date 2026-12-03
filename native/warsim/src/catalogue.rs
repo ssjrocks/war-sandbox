@@ -35,8 +35,8 @@ pub struct Ammo {
     pub kind: AmmoKind,
     pub calibre_mm: f32,
     pub muzzle_velocity_mps: f32,
-    /// Drag constant k in a = -k |v| v, per metre. 5.56 mm ball ≈ 0.0015; APFSDS ≈ 0.00004.
-    pub drag_k: f32,
+    /// How the round slows down in flight.
+    pub drag: Drag,
     /// Damage to an unarmoured target, or to a vehicle when it penetrates (vehicle hit points).
     pub damage: f32,
     /// Penetration in mm of rolled homogeneous armour at the muzzle; 0 = can't hurt armour.
@@ -47,6 +47,20 @@ pub struct Ammo {
     pub penetration_loss_per_km: f32,
     /// Public references for the numbers.
     pub sources: Vec<String>,
+}
+
+/// Drag in flight: a standard drag function with the round's published ballistic coefficient
+/// (`bc` in lb/in², as makers and testers publish it), or a plain constant for rounds that have
+/// none (APFSDS darts).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Drag {
+    /// G1 standard projectile (flat base).
+    G1 { bc: f32 },
+    /// G7 standard projectile (long boat-tail): the better fit for modern rifle bullets.
+    G7 { bc: f32 },
+    /// Deceleration k·v², k per metre (5.56 mm ball ≈ 0.0015, APFSDS ≈ 0.00004).
+    Constant { k: f32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -148,6 +162,21 @@ pub struct Mount {
     pub weapon: String,
     /// Rounds carried, by ammo id.
     pub ammo_load: BTreeMap<String, u32>,
+    /// Tracer mix: 0 = none, 1 = every round (e.g. APFSDS-T), 5 = one in five (a machine-gun belt).
+    #[serde(default)]
+    pub tracer_every: u32,
+    /// Colour the tracers burn (NATO small-arms tracers are red, Russian ones green).
+    #[serde(default)]
+    pub tracer_colour: TracerColour,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TracerColour {
+    #[default]
+    Red,
+    Green,
+    White,
 }
 
 /// A unit type: a soldier with a role, or a vehicle.
@@ -283,10 +312,11 @@ impl Catalogue {
                 a.muzzle_velocity_mps <= 0.0,
                 format!("ammo {}: muzzle velocity must be > 0", a.id),
             );
-            bad(
-                !(0.0..0.01).contains(&a.drag_k),
-                format!("ammo {}: drag_k out of range", a.id),
-            );
+            let drag_ok = match a.drag {
+                Drag::G1 { bc } | Drag::G7 { bc } => (0.05..1.5).contains(&bc),
+                Drag::Constant { k } => (0.0..0.01).contains(&k),
+            };
+            bad(!drag_ok, format!("ammo {}: drag out of range", a.id));
             bad(
                 a.damage <= 0.0,
                 format!("ammo {}: damage must be > 0", a.id),
@@ -379,7 +409,7 @@ impl Catalogue {
     /// A minimal catalogue (one rifleman per side) for tests and the benchmark.
     pub fn builtin_test() -> Catalogue {
         let ammo = r#"{"id":"test_ball","name":"Test ball","kind":"ball","calibre_mm":5.56,
-            "muzzle_velocity_mps":900,"drag_k":0.0015,"damage":35,"sources":["test"]}"#;
+            "muzzle_velocity_mps":900,"drag":{"model":"constant","k":0.0015},"damage":35,"sources":["test"]}"#;
         let rifle = r#"{"id":"test_rifle","name":"Test rifle","class":"rifle","ammo":["test_ball"],
             "rof_rpm":150,"burst":1,"cyclic_rpm":600,"magazine":30,"reload_s":3,"dispersion_mrad":2.5,
             "max_range_m":800,"sources":["test"]}"#;

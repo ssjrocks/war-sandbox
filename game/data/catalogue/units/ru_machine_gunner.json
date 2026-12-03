@@ -22,7 +22,9 @@
       "weapon": "pkp",
       "ammo_load": {
         "7n13": 600
-      }
+      },
+      "tracer_every": 5,
+      "tracer_colour": "green"
     }
   ],
   "in_service": [
