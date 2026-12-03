@@ -22,6 +22,8 @@ pub struct WarSim {
     sim: Option<Sim>,
     catalogue: Option<Catalogue>,
     last_step_usec: i64,
+    /// Unit positions before the latest tick, for interpolating between ticks.
+    prev_pos: Vec<[f32; 3]>,
 }
 
 #[godot_api]
@@ -221,10 +223,31 @@ impl WarSim {
     fn step(&mut self, ticks: i64) {
         let Some(sim) = self.sim.as_mut() else { return };
         let t = std::time::Instant::now();
-        for _ in 0..ticks.max(0) {
+        let n = ticks.max(0);
+        for k in 0..n {
+            if k == n - 1 {
+                self.prev_pos.clear();
+                self.prev_pos.extend(sim.units().iter().map(|u| u.pos));
+            }
             sim.step();
         }
         self.last_step_usec = t.elapsed().as_micros() as i64;
+    }
+
+    /// Unit positions between the previous tick (alpha 0) and the latest one (alpha 1).
+    #[func]
+    fn unit_positions_lerp(&self, alpha: f32) -> PackedVector3Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedVector3Array::new();
+        };
+        sim.units()
+            .iter()
+            .enumerate()
+            .map(|(i, u)| {
+                let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
+                Vector3::new(p[0], p[1], p[2])
+            })
+            .collect()
     }
 
     // --- reading state ---------------------------------------------------------------------------
@@ -300,6 +323,15 @@ impl WarSim {
             return PackedByteArray::new();
         };
         sim.units().iter().map(|u| u.moving as u8).collect()
+    }
+
+    /// 1 for each soldier lying down.
+    #[func]
+    fn unit_prone(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units().iter().map(|u| u.prone as u8).collect()
     }
 
     /// Catalogue type index of each unit (see type_info()).
@@ -477,31 +509,76 @@ impl WarSim {
         PackedFloat32Array::from(out.as_slice())
     }
 
-    /// MultiMesh buffer (transform + colour, 16 floats each) for soldiers only; vehicles and the
-    /// dead are shrunk to nothing.
+    /// MultiMesh buffer (transform + colour, 16 floats each) for soldiers only, for a mesh whose
+    /// long axis is Y: standing soldiers upright with their centre `height_offset` above the
+    /// ground, prone ones lying along their heading `prone_offset` above it. Vehicles and the dead
+    /// are shrunk to nothing.
     #[func]
-    fn unit_multimesh_buffer(&self, height_offset: f32) -> PackedFloat32Array {
+    fn unit_multimesh_buffer(
+        &self,
+        height_offset: f32,
+        prone_offset: f32,
+        alpha: f32,
+    ) -> PackedFloat32Array {
         let Some(sim) = self.sim.as_ref() else {
             return PackedFloat32Array::new();
         };
         let mut buf = Vec::with_capacity(sim.unit_count() * 16);
-        for u in sim.units() {
+        for (i, u) in sim.units().iter().enumerate() {
             let show = u.alive && !sim.types()[u.ty].vehicle;
             let s = if show { 1.0 } else { 0.0 };
-            let p = u.pos;
+            let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
             let c = TEAM_COLOURS[(u.team as usize).min(1)];
+            // Rows of the basis then the origin, as Godot's MultiMesh buffer wants them.
+            let row = if u.prone {
+                // Columns: right, forward (the mesh's Y lies along the heading), up.
+                let (sn, cs) = u.heading.sin_cos();
+                [
+                    [cs * s, -sn * s, 0.0, p[0]],
+                    [0.0, 0.0, s, p[1] + prone_offset],
+                    [-sn * s, -cs * s, 0.0, p[2]],
+                ]
+            } else {
+                [
+                    [s, 0.0, 0.0, p[0]],
+                    [0.0, s, 0.0, p[1] + height_offset],
+                    [0.0, 0.0, s, p[2]],
+                ]
+            };
+            buf.extend(row.iter().flatten());
+            buf.extend_from_slice(&c);
+        }
+        PackedFloat32Array::from(buf.as_slice())
+    }
+
+    /// MultiMesh buffer (transform + colour, 16 floats each) for map markers: one per unit, a
+    /// point `above` metres over the top of each living vehicle (`vehicles` true) or soldier
+    /// (false), in its team colour; the rest get colour alpha 0.
+    #[func]
+    fn unit_marker_buffer(&self, vehicles: bool, above: f32, alpha: f32) -> PackedFloat32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedFloat32Array::new();
+        };
+        let mut buf = Vec::with_capacity(sim.unit_count() * 16);
+        for (i, u) in sim.units().iter().enumerate() {
+            let ty = &sim.types()[u.ty];
+            let show = u.alive && ty.vehicle == vehicles;
+            let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
+            let top = if u.prone { 0.5 } else { ty.size[1] };
+            let mut c = TEAM_COLOURS[(u.team as usize).min(1)];
+            c[3] = if show { 1.0 } else { 0.0 };
             buf.extend_from_slice(&[
-                s,
+                1.0,
                 0.0,
                 0.0,
                 p[0],
                 0.0,
-                s,
+                1.0,
                 0.0,
-                p[1] + height_offset,
+                p[1] + top + above,
                 0.0,
                 0.0,
-                s,
+                1.0,
                 p[2],
             ]);
             buf.extend_from_slice(&c);
@@ -586,6 +663,15 @@ fn class_name(c: UnitClass) -> &'static str {
         UnitClass::MachineGunner => "machine_gunner",
         UnitClass::Mbt => "mbt",
     }
+}
+
+fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {

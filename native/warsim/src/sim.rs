@@ -21,6 +21,10 @@ const NO_TARGET: u32 = u32::MAX;
 type Face = (u8, [f32; 3]);
 /// How many nearest enemies a mount checks line of sight to when looking for a target.
 const TARGET_CANDIDATES: usize = 4;
+/// A prone soldier: eye height, the height of what an enemy aims at, and the radius hits count in.
+const PRONE_EYE: f32 = 0.45;
+const PRONE_CENTRE: f32 = 0.25;
+const PRONE_RADIUS: f32 = 0.3;
 
 #[derive(Clone, Debug)]
 pub struct SimConfig {
@@ -31,6 +35,13 @@ pub struct SimConfig {
     pub retarget_interval: f32,
     pub projectile_ttl: f32,
     pub grid_cell: f32,
+    /// A soldier's aiming error in combat (radians), on top of the weapon's own dispersion.
+    pub infantry_aim_error: f32,
+    /// Seconds an advancing soldier stays down after losing sight of his target.
+    pub stay_down: f32,
+    /// How close advancing units that see nothing go to the nearest enemy (metres).
+    pub standoff_vehicle: f32,
+    pub standoff_foot: f32,
 }
 
 impl Default for SimConfig {
@@ -41,6 +52,10 @@ impl Default for SimConfig {
             retarget_interval: 1.0,
             projectile_ttl: 5.0,
             grid_cell: 100.0,
+            infantry_aim_error: 0.004,
+            stay_down: 6.0,
+            standoff_vehicle: 30.0,
+            standoff_foot: 25.0,
         }
     }
 }
@@ -143,6 +158,12 @@ pub struct Unit {
     pub hp: f32,
     pub alive: bool,
     pub moving: bool,
+    /// Soldiers go prone when they engage and stand up to move.
+    pub prone: bool,
+    down_for: f32,
+    /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
+    goal: Option<[f32; 2]>,
+    goal_in: f32,
     pub order: Order,
     pub mounts: Vec<MountState>,
 }
@@ -268,7 +289,6 @@ pub struct Sim {
     p_team: Vec<u8>,
     p_ammo: Vec<u16>,
     grid: Grid,
-    centroid: [Option<[f32; 2]>; 2],
     events: Vec<Event>,
     stats: Stats,
 }
@@ -294,7 +314,6 @@ impl Sim {
             p_team: Vec::new(),
             p_ammo: Vec::new(),
             grid,
-            centroid: [None, None],
             events: Vec::new(),
             stats: Stats::default(),
         };
@@ -479,6 +498,10 @@ impl Sim {
             hp: t.hp,
             alive: true,
             moving: false,
+            prone: false,
+            down_for: 0.0,
+            goal: None,
+            goal_in: 0.0,
             order: Order::Hold,
             mounts,
         });
@@ -557,7 +580,6 @@ impl Sim {
     /// Advances the simulation by one tick.
     pub fn step(&mut self) {
         self.grid.rebuild(&self.units);
-        self.update_centroids();
         self.update_targets();
         self.move_units();
         self.fire_mounts();
@@ -566,31 +588,50 @@ impl Sim {
         self.stats.ticks += 1;
     }
 
-    fn update_centroids(&mut self) {
-        for team in 0..2u8 {
-            let (mut sx, mut sz, mut n) = (0.0f64, 0.0f64, 0u32);
-            for u in self.units.iter().filter(|u| u.alive && u.team == team) {
-                sx += u.pos[0] as f64;
-                sz += u.pos[2] as f64;
-                n += 1;
+    /// Position of the nearest living enemy, searching outward through the grid.
+    fn nearest_enemy(&self, i: usize) -> Option<[f32; 2]> {
+        let (me, team) = (self.units[i].pos, self.units[i].team);
+        let span = (self.terrain.max_x() - self.terrain.min_x())
+            .max(self.terrain.max_z() - self.terrain.min_z());
+        let mut r = 250.0f32;
+        loop {
+            let mut best = (r * r, None);
+            self.grid.for_each_near(me[0], me[2], r, |u| {
+                let o = &self.units[u as usize];
+                if o.team == team || !o.alive {
+                    return;
+                }
+                let d2 = (o.pos[0] - me[0]).powi(2) + (o.pos[2] - me[2]).powi(2);
+                if d2 < best.0 {
+                    best = (d2, Some([o.pos[0], o.pos[2]]));
+                }
+            });
+            if best.1.is_some() || r > span * 1.5 {
+                return best.1;
             }
-            self.centroid[team as usize] =
-                (n > 0).then(|| [(sx / n as f64) as f32, (sz / n as f64) as f32]);
+            r *= 2.0;
         }
     }
 
     fn eye(&self, i: usize) -> [f32; 3] {
         let u = &self.units[i];
-        [u.pos[0], u.pos[1] + self.types[u.ty].eye_height, u.pos[2]]
+        let h = if u.prone {
+            PRONE_EYE
+        } else {
+            self.types[u.ty].eye_height
+        };
+        [u.pos[0], u.pos[1] + h, u.pos[2]]
     }
 
+    /// The point enemies aim at.
     fn centre(&self, i: usize) -> [f32; 3] {
         let u = &self.units[i];
-        [
-            u.pos[0],
-            u.pos[1] + self.types[u.ty].size[1] * 0.55,
-            u.pos[2],
-        ]
+        let h = if u.prone {
+            PRONE_CENTRE
+        } else {
+            self.types[u.ty].size[1] * 0.55
+        };
+        [u.pos[0], u.pos[1] + h, u.pos[2]]
     }
 
     fn update_targets(&mut self) {
@@ -664,12 +705,38 @@ impl Sim {
                 continue;
             }
             let ty = &self.types[self.units[i].ty];
-            let enemy = self.centroid[1 - self.units[i].team.min(1) as usize];
-            let goal = match self.units[i].order {
-                Order::Hold => None,
-                Order::MoveTo { x, z } => Some([x, z]),
-                Order::Advance if !self.engaged(i) => enemy,
-                Order::Advance => None,
+            let engaged = self.engaged(i);
+            if !ty.vehicle {
+                let u = &mut self.units[i];
+                if engaged {
+                    u.prone = true;
+                    u.down_for = self.cfg.stay_down;
+                } else {
+                    u.down_for -= dt;
+                }
+            }
+            let u = &self.units[i];
+            let (goal, arrive) = match u.order {
+                Order::Hold => (None, 0.0),
+                Order::MoveTo { x, z } => (Some([x, z]), if ty.vehicle { 6.0 } else { 2.0 }),
+                Order::Advance if engaged || (u.prone && u.down_for > 0.0) => (None, 0.0),
+                Order::Advance => {
+                    // Close on the nearest enemy until something comes into sight.
+                    if u.goal_in <= 0.0 {
+                        let g = self.nearest_enemy(i);
+                        let u = &mut self.units[i];
+                        u.goal = g;
+                        u.goal_in = self.cfg.retarget_interval;
+                    } else {
+                        self.units[i].goal_in -= dt;
+                    }
+                    let standoff = if ty.vehicle {
+                        self.cfg.standoff_vehicle
+                    } else {
+                        self.cfg.standoff_foot
+                    };
+                    (self.units[i].goal, standoff)
+                }
             };
             let u = &self.units[i];
             let Some(goal) = goal else {
@@ -678,7 +745,6 @@ impl Sim {
             };
             let (dx, dz) = (goal[0] - u.pos[0], goal[1] - u.pos[2]);
             let dist = (dx * dx + dz * dz).sqrt();
-            let arrive = if ty.vehicle { 6.0 } else { 2.0 };
             if dist < arrive {
                 let u = &mut self.units[i];
                 u.moving = false;
@@ -709,6 +775,9 @@ impl Sim {
             u.heading = if ty.vehicle { heading } else { want };
             u.pos = [x, y, z];
             u.moving = mv > 0.0;
+            if u.moving {
+                u.prone = false;
+            }
         }
     }
 
@@ -779,13 +848,17 @@ impl Sim {
             range / v
         };
         let drop = 0.5 * GRAVITY * tof * tof;
-        // Moving infantry fire less accurately; vehicle guns are stabilised.
-        let err = w.dispersion
-            * if self.units[shooter].moving && !ty.vehicle {
-                2.5
+        // Soldiers add their own aiming error, more on the move; vehicle guns are stabilised.
+        let err = if ty.vehicle {
+            w.dispersion
+        } else {
+            let e = w.dispersion.hypot(self.cfg.infantry_aim_error);
+            if self.units[shooter].moving {
+                e * 2.5
             } else {
-                1.0
-            };
+                e
+            }
+        };
         let pitch = (dy + drop).atan2(range) + self.rng.normal() * err;
         let yaw = dz.atan2(dx) + self.rng.normal() * err;
         let dir = [
@@ -795,6 +868,7 @@ impl Sim {
         ];
         // Muzzle a little ahead of the sight (a tank's barrel), so rounds start outside the shooter.
         let reach = if ty.vehicle { ty.size[2] * 0.6 } else { 0.6 };
+        let vehicle = ty.vehicle;
         let pos = [
             eye[0] + dir[0] * reach,
             eye[1] + dir[1] * reach,
@@ -803,6 +877,9 @@ impl Sim {
         let vel = [dir[0] * v, dir[1] * v, dir[2] * v];
         let team = self.units[shooter].team;
         self.spawn_projectile(pos, vel, team, mt.ammo as u16);
+        if !vehicle {
+            self.units[shooter].heading = (-dx).atan2(-dz); // soldiers face what they shoot at
+        }
         let st = &mut self.units[shooter].mounts[mount];
         st.aim = to;
         st.has_aim = true;
@@ -904,8 +981,13 @@ impl Sim {
                 let half = [ty.size[0] * 0.5, ty.size[1] * 0.5, ty.size[2] * 0.5];
                 segment_obb(a, b, c, half, unit.heading)
             } else {
-                let c = [unit.pos[0], unit.pos[1] + ty.size[1] * 0.55, unit.pos[2]];
-                segment_sphere(a, b, c, ty.size[0] * 0.75).map(|t| (t, (1u8, [0.0, 0.0, 0.0])))
+                let (h, r) = if unit.prone {
+                    (PRONE_CENTRE, PRONE_RADIUS)
+                } else {
+                    (ty.size[1] * 0.55, ty.size[0] * 0.75)
+                };
+                let c = [unit.pos[0], unit.pos[1] + h, unit.pos[2]];
+                segment_sphere(a, b, c, r).map(|t| (t, (1u8, [0.0, 0.0, 0.0])))
             };
             if let Some((t, face)) = hit
                 && best.as_ref().is_none_or(|b| t < b.0)
@@ -952,7 +1034,8 @@ impl Sim {
                 ImpactKind::Ricochet
             }
         } else {
-            let dmg = ammo.damage * self.rng.range(0.5, 1.5);
+            // Wide spread: from a graze to a hit that puts a soldier out of the fight at once.
+            let dmg = ammo.damage * self.rng.range(0.5, 2.0);
             self.damage(u, dmg);
             ImpactKind::Soft
         };
@@ -1174,6 +1257,31 @@ mod tests {
             "at {p:?}"
         );
         assert_eq!(s.units()[u as usize].order, Order::Hold);
+    }
+
+    #[test]
+    fn platoons_trade_fire() {
+        use std::f32::consts::FRAC_PI_2;
+        let mut s = flat_sim(real_catalogue());
+        s.spawn_orbat("us_rifle_platoon", 0, -225.0, 0.0, -FRAC_PI_2)
+            .unwrap();
+        s.spawn_orbat("ru_motor_rifle_platoon", 1, 225.0, 0.0, FRAC_PI_2)
+            .unwrap();
+        let (blue0, red0) = (s.alive_count(0), s.alive_count(1));
+        for _ in 0..(120.0 / 0.05) as usize {
+            s.step();
+        }
+        let (blue, red) = (blue0 - s.alive_count(0), red0 - s.alive_count(1));
+        let st = s.stats();
+        // A firefight at 450 m takes minutes, not seconds; both sides lose men, and the bigger
+        // platoon wins. Engaged soldiers lie down.
+        assert!(blue > 0 && red > 0, "losses blue {blue} red {red}: {st:?}");
+        assert!(red > blue, "losses blue {blue} red {red}: {st:?}");
+        assert!(
+            s.alive_count(1) > 0,
+            "red wiped out within 2 minutes: {st:?}"
+        );
+        assert!(s.units().iter().any(|u| u.alive && u.prone));
     }
 
     #[test]

@@ -5,7 +5,7 @@
   "calibre_mm": 5.45,
   "muzzle_velocity_mps": 880,
   "drag_k": 0.0016,
-  "damage": 32,
+  "damage": 55,
   "sources": [
     "https://en.wikipedia.org/wiki/5.45%C3%9739mm"
   ]

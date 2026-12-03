@@ -5,7 +5,7 @@
   "calibre_mm": 5.56,
   "muzzle_velocity_mps": 910,
   "drag_k": 0.0015,
-  "damage": 35,
+  "damage": 60,
   "sources": [
     "https://en.wikipedia.org/wiki/5.56%C3%9745mm_NATO",
     "https://en.wikipedia.org/wiki/M855A1_Enhanced_Performance_Round",
