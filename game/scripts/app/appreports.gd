@@ -203,8 +203,18 @@ static func parse_crash_dump(text: String) -> Dictionary:
 	}
 
 
-## "/path/libfoo.so(func+0x12) [0x7f..] (file.cpp:42)" -> "func(libfoo.so)" ; keeps the gist for grouping.
+## One backtrace frame -> "func(module)", or "+offset(module)" when there's no symbol (the offset
+## is stable within one build, unlike the address), so the server can group repeats.
+## Godot 4.7: "7a51.. (libfoo.so+8e90fb) - std::rethrow_exception(...)" or "... - /path/libfoo.so(+0x8e90fb) [0x7a51..]".
+## Older: "/path/libfoo.so(func+0x12) [0x7f..] (file.cpp:42)".
 static func _frame_name(body: String) -> String:
+	var m := RegEx.create_from_string("^[0-9a-fA-Fx]+ \\(([^)]+)\\+([0-9a-fA-Fx]+)\\)(?: - (.*))?$").search(body)
+	if m:
+		var mod := m.get_string(1)
+		var sym := m.get_string(3).strip_edges()
+		if sym.is_empty() or sym.contains(" [0x") or sym.begins_with("/"):
+			return "+%s(%s)" % [m.get_string(2), mod]
+		return "%s(%s)" % [sym.get_slice("(", 0).strip_edges(), mod]
 	var module := body.get_slice("(", 0).strip_edges().get_file()
 	var inside := body.get_slice("(", 1).get_slice(")", 0)
 	var fn := inside.get_slice("+", 0)

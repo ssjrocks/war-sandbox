@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_test_crash_dump_linux()
 	_test_crash_dump_windows()
 	_test_no_crash_dump()
+	_test_crash_dump_godot47()
 	print("TESTS OK %d" % _count if _failures == 0 else "TESTS FAILED %d of %d" % [_failures, _count])
 	quit(0 if _failures == 0 else 1)
 
@@ -68,6 +69,29 @@ Dumping the backtrace. Please include this when reporting the bug to the project
 	var d: Dictionary = AppReportsScript.parse_crash_dump(log_text)
 	_check(not d.is_empty(), "windows dump found")
 	_check(String(d.get("stack", "")).contains("\tat foo(warsim_gdext.windows.release.x86_64.dll)"), "windows frame")
+
+
+## Lines from a real Godot 4.7.2 crash dump (Spike A, 2026-12-03).
+func _test_crash_dump_godot47() -> void:
+	var log_text := """================================================================
+handle_crash: Program crashed with signal 11
+Engine version: Godot Engine v4.7.2.stable.official (ed1daf0bf001b61586d9930840f2f1394092c079)
+Dumping the backtrace. Please include this when reporting the bug on: https://github.com/godotengine/godot/issues
+Load address: 400000
+
+[1] 7a517bc45cb0 (libc.so.6+45cb0) - /usr/lib/x86_64-linux-gnu/libc.so.6(+0x45cb0) [0x7a517bc45cb0]
+[2] 7a51704c357e (libstdc++.so.6+c357e) - std::rethrow_exception(std::__exception_ptr::exception_ptr)
+[3] 7a510eee90fb (libGodot3DTiles.linux.template_release.x86_64.so+8e90fb) - /x/bin/libGodot3DTiles.linux.template_release.x86_64.so(+0x8e90fb) [0x7a510eee90fb
+[28] 42c157 (main+2c157) - godot() [0x42c157]
+-- END OF C++ BACKTRACE --
+"""
+	var d: Dictionary = AppReportsScript.parse_crash_dump(log_text)
+	var stack := String(d.get("stack", ""))
+	_check(stack.contains("\tat +45cb0(libc.so.6)"), "path-only frame keeps module offset")
+	_check(stack.contains("\tat std::rethrow_exception(libstdc++.so.6)"), "symbol frame")
+	_check(stack.contains("\tat +8e90fb(libGodot3DTiles.linux.template_release.x86_64.so)"), "truncated path frame")
+	_check(stack.contains("\tat +2c157(main)"), "main executable frame")
+	_check(not stack.contains("7a517bc45cb0("), "no raw addresses as names")
 
 
 func _test_no_crash_dump() -> void:
