@@ -2,6 +2,34 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Spike A part 2: decision, park the 3D Tiles layer
+
+**Decision: real-world maps come from our own open-data pipeline (mapforge + Terrain3D), which works.
+The Cesium/Google 3D Tiles layer stays optional and is parked.** 3D Tiles for Godot 1.0.1 streams the
+data, but in Godot 4.7 it doesn't place or select it correctly, so it can't be used as is.
+
+Tested with the user's Cesium ion token (Community plan; kept in gitignored `build/secrets/`) at Sejny:
+- The token works; the account's default assets include Cesium World Terrain (1), OSM Buildings
+  (96188) and **Google Photorealistic 3D Tiles (2275207) through ion**, so no separate Google key is needed.
+- **Crash:** requesting an ion asset without a valid token segfaults inside `update_tileset()`. The
+  spike now checks the token against the ion API first.
+- **Frame:** with `CartographicOrigin`, the plugin's engine space is the ECEF axes reordered for Y-up
+  (engine = ECEF x, z, -y) and shifted to the origin, *not* a level local frame. Up at Sejny came out as
+  (0.538, 0.81, -0.232). The −90°/+90° node rotations the plugin's editor helper uses don't fix this.
+  `get_tx_engine_to_ecef()` ignores the globe node's own transform. The spike levels the globe with
+  an east/up/north basis and converts the camera into the globe frame for tile selection.
+- **Still broken after that:** level-of-detail stays coarse (2,600–5,400 triangles, with tiles
+  spanning ~2,000 km still loaded and visible). Cesium World Terrain renders as tilted fragments.
+  Google tiles stream real imagery (forest, lake, village) but as a tilted patchwork with gaps.
+  Physics meshes are built for ancestor tiles too, so raycast heights scatter by hundreds of metres.
+  The height-comparison check couldn't produce a trustworthy result.
+- At Sejny, Google's data looks like aerial imagery on terrain rather than true 3D buildings, so
+  its value for small towns is limited anyway.
+
+Ways back to it later, cheapest first: a newer plugin release; fork the plugin (Apache-2.0) and
+fix its georeference/selection in C++; or a small 3D Tiles loader of our own in Rust (tilesets are
+JSON + glTF). Screenshots are in `build/spike-shots/` (gitignored: Google imagery can't go in this repo).
+
 ## 2026-12-03: Update check and error reports
 
 - **Update check** (`game/scripts/app/update_check.gd`): GitHub "latest release" API; release builds

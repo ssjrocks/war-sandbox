@@ -11,21 +11,23 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 2. Public repo | Done: https://github.com/ssjrocks/war-sandbox |
 | 3. Skeleton (Godot project, Rust sim, binding) | Done |
 | 4. CI: Linux + Windows builds, smoke tests, releases on `v*` tags | Done; first run green on both platforms |
-| 5. Spike A: 3D Tiles for Godot (globe layer) | Part 1 done (plugin loads, streams, renders on Linux); part 2 needs a Cesium ion token from the user |
+| 5. Spike A: 3D Tiles for Godot (globe layer) | Done: plugin streams Cesium/Google data but misplaces it in Godot 4.7; layer parked, maps come from mapforge (see decisions.md) |
 | 6. Spike B: real elevation in Terrain3D | Done for elevation; vegetation/land cover deferred to Phase 4 |
 | 7. Spike C: scale | Done |
 | 8. Spike D: model + soldier import path | Done (stand-in vehicle + validator + turret rig; MPFB soldier with retargeted CC0 animation and head IK) |
-| 9. Add-ons: update check, error reports | Done except: a real Godot crash dump (`--crash-test`) and Windows not yet tried; app-reports PR #1 (Godot client) waits for merge |
+| 9. Add-ons: update check, error reports | Done (crash dump format checked on a real crash); Windows not tried; app-reports PR #1 (Godot client) waits for merge |
 | 10. Tag v0.0.1 | Done 2026-12-03: https://github.com/ssjrocks/war-sandbox/releases/tag/v0.0.1 (download checked: checksum, smoke test, update check) |
 
 **Open from Phase 0** (none block Phase 1):
-- Spike A part 2: needs a free Cesium ion access token from the user (ion.cesium.com, Community plan).
-- `--crash-test` with Godot's real crash handler (auto mode blocked it; needs the user's OK).
+- A real crash (the 3D Tiles plugin's segfault) proved Godot writes its crash dump into `godot.log`; the client's
+  frame parser was fixed for that format. Not tried: a crash report on Windows.
 - app-reports PR #1 (Godot client) to merge: https://github.com/ssjrocks/app-reports/pull/1
 
 **Next: Phase 1, first fight** (see BUILD_PLAN.md §8).
 
 ## Dev machine (not in the repo)
+
+- Cesium ion token (user's, Community plan): `build/secrets/cesium_ion_token` (gitignored, mode 600).
 
 - Godot 4.7.2: `~/.local/opt/godot/4.7.2/`, on PATH as `godot`; export templates in
   `~/.local/share/godot/export_templates/4.7.2.stable/`.
