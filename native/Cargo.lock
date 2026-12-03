@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "warsim"
-version = "0.0.3"
+version = "0.1.0"
 dependencies = [
  "schemars",
  "serde",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "warsim-gdext"
-version = "0.0.3"
+version = "0.1.0"
 dependencies = [
  "godot",
  "warsim",

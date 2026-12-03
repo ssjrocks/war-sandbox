@@ -169,6 +169,27 @@ func _run() -> void:
 	var p2: PackedVector3Array = sim.unit_positions()
 	_check(p1[tanks[0]].distance_to(p2[tanks[0]]) > 20.0, "G advances (%.0f m)" % p1[tanks[0]].distance_to(p2[tanks[0]]))
 
+	# A soldier near the camera gets an animated body that walks when he moves.
+	var walker: int = sim.spawn_unit("us_rifleman", 0, spot + Vector3(-40, 0, 40), 0.0)
+	sim.order_move(PackedInt32Array([walker]), PackedVector3Array([spot + Vector3(-40, 0, -200)]))
+	sim.step(4)
+	await _frames(20)  # rigs are reassigned every 0.2 s
+	var rig: SoldierRig = main.views._rig_of.get(walker)
+	_check(rig != null and rig.state == "walk", "moving soldier walks (%s)" % ("no rig" if rig == null else rig.state))
+
+	# Sounds: shots queue up and start once their sound reaches the camera (game time runs again).
+	await _key(KEY_SPACE)
+	_check(not main.paused, "Space resumes")
+	var heard := false
+	for k in 120:
+		await _frames(1)
+		for p in main.audio._players:
+			heard = heard or (p as AudioStreamPlayer3D).playing
+		if heard:
+			break
+	_check(heard, "battle sounds play")
+	await _key(KEY_SPACE)
+
 	# Placing can be cancelled; Tab hides the panel.
 	ui._list.item_clicked.emit(0, Vector2.ZERO, MOUSE_BUTTON_LEFT)
 	await _frames(2)

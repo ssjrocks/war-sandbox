@@ -17,6 +17,7 @@ static var _helmet_mesh: Mesh
 
 var unit := -1
 var state := ""
+var kick := 0.0  ## recoil, 1 right after a shot, decays to 0
 var _player: AnimationPlayer
 var _body_meshes: Array[MeshInstance3D] = []
 var _helmet: MeshInstance3D

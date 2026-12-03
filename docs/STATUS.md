@@ -3,27 +3,36 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 0 done (v0.0.2); click-to-update in v0.0.3; next: 1 (first fight)
+## Current phase: 1 done (v0.1.0, first fight); next: 2 (real combat model)
 
-| Step | State |
+Phase 0 (foundation, v0.0.1 to v0.0.3) is done: see the release notes in README.md and decisions.md.
+
+| Phase 1 step | State |
 |---|---|
-| 1. Install tools | Done (see "Dev machine" below) |
-| 2. Public repo | Done: https://github.com/ssjrocks/war-sandbox |
-| 3. Skeleton (Godot project, Rust sim, binding) | Done |
-| 4. CI: Linux + Windows builds, smoke tests, releases on `v*` tags | Done; first run green on both platforms |
-| 5. Spike A: 3D Tiles for Godot (globe layer) | Done: plugin streams Cesium/Google data but misplaces it in Godot 4.7; layer parked, maps come from mapforge (see decisions.md) |
-| 6. Spike B: real elevation in Terrain3D | Done for elevation; vegetation/land cover deferred to Phase 4 |
-| 7. Spike C: scale | Done |
-| 8. Spike D: model + soldier import path | Done (stand-in vehicle + validator + turret rig; MPFB soldier with retargeted CC0 animation and head IK) |
-| 9. Add-ons: update check, error reports | Done (crash dump format checked on a real crash); Windows not tried; app-reports PR #1 (Godot client) merged |
-| 10. Tag v0.0.1 | Done 2026-12-03: https://github.com/ssjrocks/war-sandbox/releases/tag/v0.0.1 |
-| 11. v0.0.2: the plan's "done when" (tank on real terrain in the release; v0.0.1 sees a newer release) | Done 2026-12-03: https://github.com/ssjrocks/war-sandbox/releases/tag/v0.0.2; downloaded v0.0.1 showed the update dialog for 0.0.2 |
+| 1. Catalogue: JSON + schemas + validator | Done: 24 entries (6 ammo, 6 weapons, 2 factions, 6 units, 4 ORBATs) in `game/data/catalogue/` |
+| 2. Sim: catalogue units, movement, LOS, fire, damage | Done (`native/warsim`); 21 tests; 4,000 units at ~1.9 ms per tick |
+| 3. Binding | Done (`native/warsim-gdext`) |
+| 4. Godot: RTS camera, palette, place/select/move, pause/speed | Done; `game/tests/ui_test.gd` drives it with input events (CI) |
+| 5. Presentation: units, animation, effects, sound | Done: animated soldiers (nearest 250), stand-in tanks, flashes/smoke/fires, synthesised sounds with distance delay |
+| 6. Teams and auto-engage AI | Done: advance/hold/move; prone when engaged |
+| 7. Release v0.1.0 | See README |
 
-**Open from Phase 0** (none block Phase 1):
-- A real crash (the 3D Tiles plugin's segfault) proved Godot writes its crash dump into `godot.log`; the client's
-  frame parser was fixed for that format. Not tried: a crash report on Windows.
+**Open from Phase 1** (none block Phase 2):
+- FPS with the animated soldiers was only measured capped at 30 FPS (the PC was in use); measure uncapped.
+- Sounds are synthesised stand-ins and have not been checked by ear.
+- No run animation or firing animation beyond a recoil shove; soldiers have no clothes or gear models yet.
+- The map's elevation is a surface model: forest canopy is part of the ground (sim and render).
 
-**Next: Phase 1, first fight** (see BUILD_PLAN.md §8). Releases follow [RELEASING.md](RELEASING.md).
+**Next: Phase 2, real combat model** (see BUILD_PLAN.md). Releases follow [RELEASING.md](RELEASING.md).
+
+## Screenshots and visual checks
+
+Never open a visible window for tests on the dev PC (someone may be using it). Use
+`tools/offscreen.sh -- godot --max-fps 30 --path game ...`: an invisible X display, the real GPU, no sound.
+The game's own options make screenshots reproducible: `-- --bench=3 --warmup=60 --view=soldiers
+--no-reports --screenshot=$PWD/build/x.png` (views: start, overview, infantry, soldiers, enemy, enemy_close,
+tanks). `game/tools/demo_trace.gd` prints the demo battle's timeline headlessly;
+`native/warsim/examples/firefight.rs` pits two ORBATs against each other on flat ground.
 
 ## Dev machine (not in the repo)
 
@@ -68,6 +77,18 @@ tools/godot_import.sh
 godot --headless --path game --script res://tools/setup_retarget.gd -- --glb=res://spikes/data/models/soldier_base.glb --rig=ue
 godot --headless --path game --script res://tools/setup_retarget.gd -- --glb=res://spikes/data/anim/ual_standard.glb --rig=ual
 tools/godot_import.sh
+```
+
+Phase 1's soldier and animations (needs the UAL glb above in `game/spikes/data/anim/`, already retargeted):
+
+```bash
+mkdir -p game/assets/models/soldiers
+cp build/standins/soldier_base.glb game/assets/models/soldiers/
+tools/godot_import.sh
+godot --headless --path game --script res://tools/setup_retarget.gd -- --glb=res://assets/models/soldiers/soldier_base.glb --rig=ue
+tools/godot_import.sh
+godot --headless --path game --script res://tools/build_soldier_anims.gd   # writes assets/anim/soldier_anims.res
+tools/mapforge/.venv/bin/python -I tools/make_sounds.py                    # game/assets/sounds/*.wav
 ```
 
 Spike B's textures (CC0, ambientCG, from Terrain3D's demo):

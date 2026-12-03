@@ -111,8 +111,13 @@ func handle(events: PackedFloat32Array) -> void:
 			2:  # killed
 				if is_vehicle_unit.call(unit):
 					_add(_light, pos + Vector3(0, 1.5, 0), 0.4, 6.0, 2.0, Color(1.0, 0.6, 0.25, 1.0))
-					_fires.append({"pos": pos + Vector3(0, 1.8, 0), "t": 0.0, "life": 120.0, "next": 0.0})
+					add_fire(pos)
 		i += 9
+
+
+## A wreck burning at `pos` (ground level) for `life` seconds.
+func add_fire(pos: Vector3, life := 120.0) -> void:
+	_fires.append({"pos": pos + Vector3(0, 1.8, 0), "t": 0.0, "life": life, "next": 0.0})
 
 
 func _kind(ammo: int) -> String:

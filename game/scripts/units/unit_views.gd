@@ -194,16 +194,31 @@ func _update_rigs(alpha: float) -> void:
 	var alive: PackedByteArray = sim.unit_alive()
 	var prone: PackedByteArray = sim.unit_prone()
 	var moving: PackedByteArray = sim.unit_moving()
+	var decay := get_process_delta_time() * 12.0
 	for i in _rig_of:
 		var r: SoldierRig = _rig_of[i]
 		var snap := r.state == ""
 		var s := "dead" if alive[i] == 0 else ("prone" if prone[i] else ("walk" if moving[i] else "idle"))
 		r.set_state(s, snap)
-		r.position = pos[i]
 		if s == "prone" or s == "dead":
 			r.basis = _ground_basis(pos[i], heads[i] + PI)
 		else:
 			r.basis = SoldierRig.face_heading(heads[i])
+		r.position = pos[i] - r.basis.z * (0.05 * r.kick)  # recoil shoves the body back a little
+		r.kick = maxf(0.0, r.kick - decay)
+
+
+## Starts the recoil of animated soldiers that fired (shot events from WarSim.take_events()).
+func handle_events(events: PackedFloat32Array) -> void:
+	if _rig_of.is_empty():
+		return
+	var i := 0
+	while i + 8 < events.size():
+		if int(events[i]) == 0:
+			var r: SoldierRig = _rig_of.get(int(events[i + 1]))
+			if r != null:
+				r.kick = 1.0
+		i += 9
 
 
 func _make_vehicle(i: int, type_index: int, team: int) -> Dictionary:

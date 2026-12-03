@@ -2,6 +2,42 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Phase 1, first fight (v0.1.0)
+
+**Combat model choices** (all in `SimConfig` or the catalogue, so they can be tuned):
+- Soldiers who engage go **prone**: eye 0.45 m, hit sphere 0.3 m at 0.25 m. They stand to move and stay
+  down 6 s after losing sight of their target before advancing again.
+- **Aiming error in combat** of 4 mrad on top of the weapon's dispersion (range figures from the catalogue
+  are too good for soldiers under fire); x2.5 on the move. Vehicle guns are stabilised and use dispersion only.
+- A small-arms hit does damage x0.5-2.0, with 5.56/5.45 mm at 55-60 and 7.62 mm at 80 against 100 hp: one hit
+  often puts a soldier out of the fight, two almost always. At 32-35 it took about three, so a platoon could
+  take dozens of hits and lose nobody.
+- Result on flat ground at 450 m: the US platoon (36, slightly more accurate rifles) beats the Russian dismounts
+  (27) in about 3 minutes, losing 5. Without prone, aiming error and the damage change, it was over in under a
+  minute.
+- **Advance** heads for the nearest enemy (looked up every second through the spatial grid) and stops when any
+  weapon has a target; units that see nothing keep closing (to 30 m for vehicles, 25 m for soldiers). An earlier
+  version stopped 300 m from the enemy's centre and left two tank sections in a permanent standoff behind a crest.
+
+**Demo site.** Much of the Sejny map is crests and forest canopy (the elevation is a surface model), so most
+places give poor lines of sight. `tools/mapforge/find_battle_site.py` scores candidate centres by line of sight
+between the two lines (standing and prone) and between the tank pairs; the demo uses (-950, -100): 94% of the
+standing pairs and 59% of the prone pairs see each other.
+
+**Soldiers.** The MPFB body plays six Quaternius clips (CC0) through Godot's humanoid retargeting. The library
+has no prone or rifle clips, so `tools/build_soldier_anims.gd` builds "Prone" and "Prone_Dead" poses from bone
+directions in model space. The 250 soldiers nearest the camera (within 600 m) get animated bodies; the rest are
+capsules; fixed-size map markers keep every unit visible from afar.
+
+**Sound.** No recorded sounds yet: `tools/make_sounds.py` synthesises gunshots, tank gun, armour hits and
+explosions (CC0, our own). They play where they happen, delayed by distance at 343 m/s in game time, with air
+absorption; 40 voices, nearest first.
+
+**Testing without disturbing the PC.** Visible test windows popped up over a game the PC's owner was playing
+and caught a click. Visual checks now run on an invisible X display (`tools/offscreen.sh`): NVIDIA's Vulkan works
+on Xvfb, so screenshots still come from the real GPU, frame-rate capped and silent. Mesa's software Vulkan
+(lavapipe) also works for simple scenes but crashed in the Terrain3D scene.
+
 ## 2026-12-03: Click-to-update (v0.0.3)
 
 The user asked for updates to install with one click instead of opening the download page.

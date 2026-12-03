@@ -13,6 +13,7 @@ extends Node3D
 ##   --view=NAME          with --bench: camera preset (overview, tanks, infantry)
 ##   --speed=X            start at this time scale
 ##   --warmup=S           run the battle S seconds before the first frame (for screenshots)
+##   --select=A-B         select units A to B (spawn order) at the start (for screenshots)
 ##   --ui-test            drive the controls with input events and check the results (tests/ui_test.gd)
 
 const DEFAULT_MAP := "suwalki_4km"
@@ -24,6 +25,7 @@ var sim: RefCounted
 var map: BattleMap
 var views: UnitViews
 var fx: Effects
+var audio: BattleAudio
 var cam: RtsCamera
 var cmd: Commander
 var ui: SandboxUi
@@ -80,6 +82,24 @@ func _ready() -> void:
 	fx.setup(sim.ammo_kinds(), func(unit: int) -> bool:
 		var types: PackedInt32Array = sim.unit_types()
 		return unit < types.size() and views.is_vehicle_type(types[unit]))
+	audio = BattleAudio.new()
+	add_child(audio)
+	var kinds: PackedStringArray = sim.ammo_kinds()
+	audio.setup(func(unit: int, ammo: int) -> String:
+		if ammo >= 0 and ammo < kinds.size() and kinds[ammo] != "ball":
+			return "tank"
+		var t: int = sim.unit_types()[unit]
+		return "mg" if views.is_vehicle_type(t) or views.type_infos[t]["class"] == "machine_gunner" else "rifle",
+		func(unit: int) -> bool: return views.is_vehicle_type(sim.unit_types()[unit]))
+	if opts.has("bench") or opts.has("screenshot") or opts.has("ui-test"):
+		AudioServer.set_bus_mute(0, true)  # test runs stay silent
+	# Vehicles destroyed before the first frame (--warmup) still burn.
+	var alive: PackedByteArray = sim.unit_alive()
+	var types: PackedInt32Array = sim.unit_types()
+	var where: PackedVector3Array = sim.unit_positions()
+	for i in alive.size():
+		if alive[i] == 0 and views.is_vehicle_type(types[i]):
+			fx.add_fire(where[i])
 	cam = RtsCamera.new()
 	cam.height_at = h
 	cam.bounds = map.bounds()
@@ -101,6 +121,12 @@ func _ready() -> void:
 	if opts.has("bench"):
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		_camera_view(String(opts.get("view", "tanks")))
+	if opts.has("select"):
+		var r: PackedStringArray = String(opts["select"]).split("-")
+		var ids := PackedInt32Array()
+		for i in range(int(r[0]), int(r[r.size() - 1]) + 1):
+			ids.append(i)
+		cmd._set_selection(ids)
 	if opts.has("ui-test"):
 		UiTest.run(self)
 
@@ -136,10 +162,14 @@ func _process(delta: float) -> void:
 	tracers.instance_count = sim.projectile_count()
 	if tracers.instance_count > 0:
 		tracers.buffer = sim.projectile_multimesh_buffer(TRACER_LENGTH)
-	fx.handle(sim.take_events())
-	fx.update(0.0 if paused else delta * time_scale)
-	cmd.update_view(alpha)
+	var events: PackedFloat32Array = sim.take_events()
 	var s: Dictionary = sim.stats()
+	fx.handle(events)
+	fx.update(0.0 if paused else delta * time_scale)
+	views.handle_events(events)
+	audio.handle(events, float(s["time"]), cam.global_position)
+	audio.update(float(s["time"]), cam.global_position)
+	cmd.update_view(alpha)
 	ui.set_clock(float(s["time"]))
 	ui.set_status("Blue %d · Red %d · rounds in the air %d · sim %.2f ms · %d FPS" % [
 		sim.alive_count(0), sim.alive_count(1), sim.projectile_count(),
