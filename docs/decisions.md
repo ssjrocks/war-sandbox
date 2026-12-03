@@ -2,6 +2,31 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Spike A, 3D Tiles for Godot (part 1, no access token)
+
+**Result: the plugin works on Godot 4.7.2 / Linux; the real test (Cesium ion or Google tiles at the
+Suwałki Gap) waits for a free access token.**
+
+Separate project `spikes/tiles3d/` (plugin pinned in `spikes/tiles3d/addons.lock.json`, v1.0.1
+Linux + Windows builds), so the plugin doesn't load into the game.
+
+- Loads on 4.7.2 (two harmless "constant already registered" errors). Classes: `CesiumGeoreference`
+  (lat/lon/alt origin, `CartographicOrigin`/`TrueOrigin`), `Cesium3DTileset` (`FromCesiumIon` asset ID
+  or `FromUrl`, screen-space error, `create_physics_meshes`), `CesiumGDConfig` (`accessToken`).
+- Streams Cesium's public sample tileset over HTTPS and renders it correctly (Stanford dragon,
+  102,880 triangles, ~5,000 FPS, 78 MB VRAM). The Linux "grey screen" issue (#138) did not show up.
+  Screenshot: `docs/images/spikeA_sample.png`.
+- Tile selection is driven by us: each frame call
+  `tileset.update_tileset(globe.get_tx_engine_to_ecef() * camera.global_transform)`.
+- **Quirks:** `is_initial_loading_finished()` never turns true (use rendered triangles instead).
+  The sample appeared 14 m across at (96, 324, 374) m instead of ~1.4 km at (0, 504, 0) as its root
+  transform says, so check georeferencing against our own DEM before relying on it.
+- Not yet tested: ion terrain/imagery, Google Photorealistic tiles, the Windows build, taking the
+  access token (`CesiumGDConfig` API unclear).
+
+Needed from the user: a free Cesium ion account token (ion.cesium.com, Community plan), optionally a
+Google Maps Platform key with the Map Tiles API enabled (1,000 free sessions/month, needs billing set up).
+
 ## 2026-12-03: Spike B, real elevation in Terrain3D
 
 **Result: passes for elevation; vegetation and land cover not yet tried (Phase 4).**

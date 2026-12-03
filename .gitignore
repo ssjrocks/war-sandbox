@@ -26,3 +26,7 @@ __pycache__/
 # Generated maps and spike data inside the Godot project
 game/maps/
 game/spikes/data/
+# Spike A: fetched plugin and Godot cache
+spikes/tiles3d/bin/
+spikes/tiles3d/addons/
+spikes/tiles3d/.godot/

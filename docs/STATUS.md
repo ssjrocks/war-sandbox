@@ -11,7 +11,7 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 2. Public repo | Done: https://github.com/ssjrocks/war-sandbox |
 | 3. Skeleton (Godot project, Rust sim, binding) | Done |
 | 4. CI: Linux + Windows builds, smoke tests, releases on `v*` tags | Done; first run green on both platforms |
-| 5. Spike A: 3D Tiles for Godot (globe layer) | Not started |
+| 5. Spike A: 3D Tiles for Godot (globe layer) | Part 1 done (plugin loads, streams, renders on Linux); part 2 needs a Cesium ion token from the user |
 | 6. Spike B: real elevation in Terrain3D | Done for elevation; vegetation/land cover deferred to Phase 4 |
 | 7. Spike C: scale | Done |
 | 8. Spike D: model + soldier import path | Not started |

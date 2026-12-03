@@ -47,7 +47,8 @@ def extract(name: str, entry: dict, archive: Path) -> None:
             dst_dir = (ROOT / dst).resolve()
             if ROOT not in dst_dir.parents:
                 sys.exit(f"{name}: refusing to extract outside the repo: {dst}")
-            if dst_dir.exists():
+            # "clean": false lets several archives (e.g. per-platform builds) fill one folder.
+            if dst_dir.exists() and entry.get("clean", True):
                 shutil.rmtree(dst_dir)
             count = 0
             for info in z.infolist():

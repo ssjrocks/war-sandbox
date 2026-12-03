@@ -1,0 +1,20 @@
+{
+  "_comment": "Spike A only: 3D Tiles for Godot. python3 tools/fetch_addons.py --lock spikes/tiles3d/addons.lock.json",
+  "tiles3d_linux": {
+    "version": "1.0.1",
+    "licence": "Apache-2.0",
+    "source": "https://github.com/Battle-Road-Labs/3D-Tiles-For-Godot",
+    "url": "https://github.com/Battle-Road-Labs/3D-Tiles-For-Godot/releases/download/v1.0.1/3D_Tiles_For_Godot_v1.0.1_Linux64.zip",
+    "sha256": "007199a05e99285789552e2c2522c551db8cdc6aa0cc8fc4e92a305972cb02eb",
+    "extract": { "bin/": "spikes/tiles3d/bin/", "addons/cesium_godot/": "spikes/tiles3d/addons/cesium_godot/" }
+  },
+  "tiles3d_windows": {
+    "version": "1.0.1",
+    "licence": "Apache-2.0",
+    "source": "https://github.com/Battle-Road-Labs/3D-Tiles-For-Godot",
+    "url": "https://github.com/Battle-Road-Labs/3D-Tiles-For-Godot/releases/download/v1.0.1/3D_Tiles_For_Godot_v1.0.1_Win64.zip",
+    "sha256": "648a68c4a6930e5df4dc3dfe3f3a6016dc98fe5f0d18b8d41833b87700fc82bb",
+    "clean": false,
+    "extract": { "bin/": "spikes/tiles3d/bin/", "addons/cesium_godot/": "spikes/tiles3d/addons/cesium_godot/" }
+  }
+}
