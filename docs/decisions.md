@@ -2,6 +2,44 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Spike D, model and soldier import path
+
+**Result: passes. Both halves work end to end with $0, open-licence inputs.**
+
+Vehicle (`tools/blender/standin_vehicle.py`, `tools/blender/validate_model.py`,
+`game/scripts/units/turret_rig.gd`, `game/spikes/vehicle_spike.tscn`):
+- A Blender script builds stand-in tracked vehicles from catalogue dimensions, following the node
+  convention (`hull`, `turret`, `gun`, `muzzle_0`, `track_*`, `wheel_*`, `hit_*`).
+- The validator checks any glTF against the convention (names, metres, forward axis, on the ground,
+  triangles) and caught a real fault (tracks floating 10 cm).
+- `TurretRig` wires a model up by node names alone. The stand-in MBT tracked a target circling at
+  300 m to 0.25° (median, worst 0.38°) after acquisition and fired tracers from the muzzle.
+  Screenshot: `docs/images/spikeD_vehicle.png`.
+
+Soldier (`tools/blender/mpfb_soldier.py`, `game/tools/setup_retarget.gd`, `game/spikes/soldier_spike.tscn`):
+- Body: MPFB 2.0.18 (MakeHuman for Blender, CC0 output), "game_engine" rig (53 bones, Unreal
+  mannequin names), uniform-colour stand-in material. No clothes or gear yet.
+- Animation: Quaternius Universal Animation Library, Standard (CC0, OpenGameArt): 46 clips:
+  idle/walk/jog/sprint, crouch, death, hits, roll, driving, pistol aim/shoot/reload. **No rifle
+  clips** in the free tier: rifle handling needs IK on the arms or our own clips.
+- Retargeting: both skeletons mapped to Godot's `SkeletonProfileHumanoid` (all 53 bones), renamed
+  to `%GeneralSkeleton`, so any mapped clip plays on any mapped body. Walk on the MPFB soldier
+  matches the mannequin (feet 0.07–0.32 m vs 0.10–0.35 m). `LookAtModifier3D` turns the head onto a
+  moving target on top of the animation. Screenshot: `docs/images/spikeD_soldier_walk.png`.
+
+Gotchas found (all fixed in the scripts):
+- MPFB `create_human(feet_on_ground=True)` lifts the mesh but the rig is fitted from the original
+  coordinates, 0.75 m too low. Build at native height, then shift vertices *and* edit bones.
+- Godot's humanoid retarget import drops the armature node's translation without moving the bones,
+  so any lift must be in the bone and vertex data, not an object transform.
+- Rest poses differ (MPFB A-pose, Quaternius T-pose): enable
+  `retarget/rest_fixer/fix_silhouette/enable`, or arms and legs come out bent.
+- MPFB keeps the body shape in shape keys; glTF export can't apply modifiers then, so bake with
+  `ExportService.bake_modifiers_remove_helpers()` first (it also drops helper geometry).
+- `setup_retarget.gd` reads joint names from the .glb itself, so it can be re-run after an import
+  has renamed the bones.
+- Skeleton modifiers apply after `_process`; read modified poses from `skeleton_updated`.
+
 ## 2026-12-03: Spike A, 3D Tiles for Godot (part 1, no access token)
 
 **Result: the plugin works on Godot 4.7.2 / Linux; the real test (Cesium ion or Google tiles at the
