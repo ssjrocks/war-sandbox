@@ -82,6 +82,9 @@ Every release adds its section here, with screenshots; CI won't publish a releas
   turret and gun onto it and fires tracers. It's visual only for now; it joins the simulation in Phase 1.
 - Map credits on screen; Terrain3D, Copernicus and ambientCG credited in THIRD_PARTY_NOTICES.md.
 - Crash reports now read Godot 4.7's real crash-dump format.
+- The update check works end to end: the released v0.0.1 offers this version:
+
+  ![v0.0.1 showing "War Sandbox 0.0.2 is available (you have 0.0.1)"](docs/images/v0.0.2_update_offer_in_v0.0.1.png)
 - Known limits: no controls (the camera orbits the tank), soldiers are capsules, flat colours
   instead of land cover, and Copernicus elevation includes treetops.
 
