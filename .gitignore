@@ -14,7 +14,7 @@ native/target/
 build/
 release/
 spikes/data/
-maps/
+/maps/
 tools/mapforge/.venv/
 __pycache__/
 

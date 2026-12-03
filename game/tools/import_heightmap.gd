@@ -66,8 +66,8 @@ func _run() -> void:
 	for c in meta["checks"]:
 		var h: float = terrain.data.get_height(Vector3(c["x"], 0.0, c["z"]))
 		worst = maxf(worst, absf(h - float(c["h"])))
-	print("IMPORT OK %s: %d regions of %d m, worst check difference %.4f m, %d ms" % [
-		meta["name"], terrain.data.get_region_count(), terrain.region_size,
+	print("IMPORT OK %s: %d regions of %.0f m, worst check difference %.4f m, %d ms" % [
+		meta["name"], terrain.data.get_region_count(), terrain.region_size * terrain.vertex_spacing,
 		worst, Time.get_ticks_msec() - t0])
 	quit(0 if worst < 0.01 else 1)
 

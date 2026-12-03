@@ -4,12 +4,15 @@ An open-source military sandbox: spawn real-world soldiers, vehicles, aircraft a
 real-world maps, then let battles play out. Script every unit's moves, give teams rules of
 engagement and let them fight on their own, or mix the two. Watch from any camera, tweak, replay.
 
-**Status: Phase 0 (foundation).** Nothing playable yet beyond a test scene. See the
-[build plan](docs/BUILD_PLAN.md) for the roadmap and [decisions](docs/decisions.md) for what's settled.
+**Status: Phase 0 (foundation) done; Phase 1 (first fight) next.** Not a game yet: the current build
+is a demo you watch, with no controls. See the [build plan](docs/BUILD_PLAN.md) for the roadmap,
+[status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
+
+![A stand-in tank on a real 4 x 4 km piece of the Suwałki Gap, with two lines of riflemen fighting beyond it](docs/images/v0.0.2_tank_on_suwalki.png)
 
 - Engine: [Godot 4.7](https://godotengine.org) (MIT)
 - Simulation and native code: Rust, via [godot-rust](https://godot-rust.github.io) (MPL-2.0)
-- Platforms: Linux and Windows (x86_64)
+- Platforms: Linux and Windows (x86_64). Downloads: [Releases](https://github.com/ssjrocks/war-sandbox/releases)
 
 ## Licence
 
@@ -17,8 +20,8 @@ engagement and let them fight on their own, or mix the two. Watch from any camer
   `SPDX-License-Identifier: AGPL-3.0-or-later`.
 - **Art** (models, textures, animation, sound): open licences only (CC0, CC-BY, CC-BY-SA, public
   domain). Each file's author, source and licence is listed in [assets/MANIFEST.csv](assets/MANIFEST.csv).
-- **Map data**: OpenStreetMap (ODbL), Copernicus DEM, ESA WorldCover (CC-BY 4.0) and others, credited in
-  each map's `ATTRIBUTION.txt` and in the game's Credits screen.
+- **Map data**: Copernicus DEM now; OpenStreetMap (ODbL), ESA WorldCover (CC-BY 4.0) and others later.
+  Credited on screen, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and in the manifest.
 
 Real equipment is named by its military designation. Manufacturer names and logos are not used.
 
@@ -29,9 +32,13 @@ Needs: Linux x86_64, [rustup](https://rustup.rs), MinGW-w64 (for Windows builds)
 ```bash
 sudo apt install g++-mingw-w64-x86-64-posix     # only for Windows builds
 tools/build_native.sh all all                    # Rust extension: debug+release, Linux+Windows
-godot --path game                                # run the test scene
+godot --path game                                # run the demo
 godot --headless --path game -- --smoke-test     # quick check without a window
 ```
+
+The map, textures and stand-in models are in Git LFS (`git lfs pull`). Terrain3D comes from
+`python3 tools/fetch_addons.py`. Every art and data file needs a row in `assets/MANIFEST.csv`
+(`python3 tools/check_manifest.py`).
 
 Tests for the simulation core: `cd native && cargo test`. Benchmark:
 `cargo run --release -p warsim --example bench_scale -- 2000 60`.
@@ -59,6 +66,39 @@ The game will contact the internet only for:
 Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 - **Optional map layers**: if you enter your own Cesium ion or Google Maps key, map tiles are fetched
   from those services under their terms.
+
+## Release notes
+
+Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.0.2 (2026-12-03): real terrain
+
+![A stand-in tank on a real 4 x 4 km piece of the Suwałki Gap](docs/images/v0.0.2_tank_on_suwalki.png)
+
+- The demo now runs on **real terrain**: a 4 × 4 km piece of the Suwałki Gap around Sejny, Poland, at
+  2 m detail, made from Copernicus elevation data by the map pipeline and drawn with Terrain3D.
+  The simulation uses the same heights, so units stand on the ground you see.
+- A **stand-in tank** (built by a script to the model convention) picks the nearest enemy, turns its
+  turret and gun onto it and fires tracers. It's visual only for now; it joins the simulation in Phase 1.
+- Map credits on screen; Terrain3D, Copernicus and ambientCG credited in THIRD_PARTY_NOTICES.md.
+- Crash reports now read Godot 4.7's real crash-dump format.
+- Known limits: no controls (the camera orbits the tank), soldiers are capsules, flat colours
+  instead of land cover, and Copernicus elevation includes treetops.
+
+Behind the scenes (see [decisions](docs/decisions.md)): the Google-Earth-style 3D Tiles layer was
+tested with Cesium ion and Google tiles and parked, because the Godot plugin misplaces them; the art
+pipeline spike put a CC0 MakeHuman soldier and CC0 animations into Godot:
+
+![Spike: CC0 soldier body walking with CC0 animation next to the reference mannequin](docs/images/spikeD_soldier_walk.png)
+
+### v0.0.1 (2026-12-03): foundation
+
+![Test battle: 4,000 riflemen with 5,000 tracers at about 900 FPS](docs/images/spikeC_4000.png)
+
+- Godot 4.7 project with a Rust simulation core: riflemen find targets with line of sight and fire
+  bullets with gravity and drag. 4,000 units simulate in under 5 ms per tick.
+- Linux and Windows builds from GitHub Actions, smoke-tested on both.
+- Update check (GitHub Releases), crash and problem reports, a first-start notice about them.
 
 ## Contributing
 
