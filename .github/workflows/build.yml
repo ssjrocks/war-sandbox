@@ -68,6 +68,14 @@ jobs:
         run: tools/build_native.sh release all
 
       - uses: actions/cache@v4
+        with:
+          path: build/cache
+          key: addons-${{ hashFiles('tools/addons.lock.json') }}
+
+      - name: Fetch pinned add-ons
+        run: python3 tools/fetch_addons.py
+
+      - uses: actions/cache@v4
         id: godot-cache
         with:
           path: ~/godot
@@ -97,7 +105,7 @@ jobs:
 
       - name: Import and export
         run: |
-          godot --headless --path game --import
+          tools/godot_import.sh
           mkdir -p build/linux build/windows
           godot --headless --path game --export-release "Linux" ../build/linux/war-sandbox.x86_64
           godot --headless --path game --export-release "Windows" ../build/windows/war-sandbox.exe

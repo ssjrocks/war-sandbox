@@ -2,6 +2,47 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Spike B, real elevation in Terrain3D
+
+**Result: passes for elevation; vegetation and land cover not yet tried (Phase 4).**
+
+Pipeline: `tools/mapforge/dem_to_heightmap.py` (Copernicus GLO-30 → local transverse Mercator grid
+centred on the map) → `game/tools/import_heightmap.gd` (Terrain3D regions) → `game/spikes/terrain_spike.tscn`.
+
+Test map: 8 × 8 km at 1 m spacing (8192² samples) centred on Sejny, Poland (54.1067 N, 23.3456 E).
+
+| Measure | Result |
+|---|---|
+| mapforge (download cached) | 1.7 s, 0.9 GB RAM; heights 116–173 m |
+| Terrain3D import | 2.0 s; 64 regions of 1024 m; 207 MB on disk |
+| Terrain3D vs mapforge heights at check points | 0.0000 m |
+| Sim (`WarSim.create_world`) vs Terrain3D, off-grid points | ≤ 0.023 m (bilinear vs triangles) |
+| Sim loading the same heights | 0.3 s |
+| FPS, 2 km overview / 250 m oblique / 2 m ground | 788 / 763 / 832 (p99 1.4–1.7 ms) |
+| VRAM | 1.15 GB |
+
+FPS measured while another program held ~6.5 GB of GPU memory, so treat it as a lower bound.
+Screenshots: `docs/images/spikeB_*.png`.
+
+Findings:
+- **Copernicus DEM is a surface model (DSM):** forest canopy and buildings are part of the "ground".
+  The preview shows forest blocks ~20 m proud with cliff-like edges. For real maps we need bare ground:
+  Poland publishes a 1 m terrain model (NMT, Geoportal, free), or subtract canopy height using an
+  open canopy-height map (e.g. the CC-BY 4.0 Meta/WRI 1 m or ETH 10 m products) with the land-cover
+  forest mask. FABDEM is CC-BY-NC, so it's not allowed. Decide in Phase 4.
+- Terrain3D: setting `Terrain3D.region_size` is ignored; use `data.change_region_size()` after the
+  node has been in the tree for a frame (`terrain.data` is null until then).
+- Terrain3D auto-shader: the *base* texture shows on slopes and the *overlay* on flat ground.
+
+## Known issues
+
+- **Godot 4.7.2 crashes on exit after a fresh `--import`** on this PC (Ubuntu 26.04): SIGSEGV in
+  Godot's own cleanup, then abort, exit 134. It happens with or without our extension and Terrain3D,
+  and with a clean config dir; CI (Ubuntu 24.04) didn't hit it. The import has finished by then, and a
+  second run exits 0, so `tools/godot_import.sh` runs it twice and uses the second result.
+- **SceneTree scripts idle forever on a script error** (the error stops `_initialize` before
+  `quit()`). Tool scripts start a watchdog timer that quits with an error.
+
 ## 2026-12-02: Spike C, scale (sim and rendering)
 
 **Result: passes with large headroom.** Measured on the dev PC (Intel Core Ultra 9 285K, RTX 5080).

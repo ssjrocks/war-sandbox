@@ -1,0 +1,11 @@
+{
+  "_comment": "Third-party Godot add-ons, pinned by URL and SHA-256. Installed by tools/fetch_addons.py.",
+  "terrain_3d": {
+    "version": "1.1.0",
+    "licence": "MIT",
+    "source": "https://github.com/TokisanGames/Terrain3D",
+    "url": "https://github.com/TokisanGames/Terrain3D/releases/download/v1.1.0-stable/Terrain3D_v1.1.0-stable.zip",
+    "sha256": "51b78bc758f5759cbc8eaaab14e5cf4e8661717e265fdd760f5abf945f15b243",
+    "extract": { "addons/terrain_3d/": "game/addons/terrain_3d/" }
+  }
+}

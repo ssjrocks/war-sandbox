@@ -23,3 +23,6 @@ __pycache__/
 *.swp
 .vscode/
 .idea/
+# Generated maps and spike data inside the Godot project
+game/maps/
+game/spikes/data/
