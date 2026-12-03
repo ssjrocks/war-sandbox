@@ -29,7 +29,8 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 
 - Cesium ion token (user's, Community plan): `build/secrets/cesium_ion_token` (gitignored, mode 600).
 - Release signing key for the in-game updater: `~/.config/war-sandbox/update-signing-key.pem` (mode 600) and the
-  repo secret `UPDATE_SIGNING_KEY`. Not in the repo. Back it up; see decisions.md (Click-to-update).
+  repo secret `UPDATE_SIGNING_KEY`. Not in the repo. Backed up 2026-12-03 to the maintainer's private key
+  backup (see the homelab notes).
 
 - Godot 4.7.2: `~/.local/opt/godot/4.7.2/`, on PATH as `godot`; export templates in
   `~/.local/share/godot/export_templates/4.7.2.stable/`.

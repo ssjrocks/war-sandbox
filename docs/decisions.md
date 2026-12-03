@@ -13,8 +13,8 @@ The user asked for updates to install with one click instead of opening the down
   replaces to `*.old-update` (Windows can rename running files but not overwrite them), rolling back on
   any error → restart. The next start deletes `*.old-update` and shows "Updated from X to Y".
 - Signing key: generated 2026-12-03, private key in `~/.config/war-sandbox/update-signing-key.pem` (600)
-  and the repo secret `UPDATE_SIGNING_KEY`; never in the repo. Lose it and older builds can't verify new
-  releases (they fall back to the download page). A test pins the embedded public key to the real key.
+  and the repo secret `UPDATE_SIGNING_KEY`; never in the repo. Backed up off-machine 2026-12-03 (maintainer's
+  private key backup). Lose it and older builds can't verify new releases (they fall back to the download page). A test pins the embedded public key to the real key.
 - Falls back to the download page in editor runs, read-only folders, and on any failure.
 - Tested locally on Linux with a signed fake 999.0.0 feed (`tools/make_update_feed.py`): good update,
   restart into the new version, and refusals for an altered archive, a re-hashed archive with the old
