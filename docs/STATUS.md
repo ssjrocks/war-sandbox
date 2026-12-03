@@ -3,7 +3,7 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 0 (foundation and spikes)
+## Current phase: 0 done (v0.0.1); next: 1 (first fight)
 
 | Step | State |
 |---|---|
@@ -16,7 +16,14 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 7. Spike C: scale | Done |
 | 8. Spike D: model + soldier import path | Done (stand-in vehicle + validator + turret rig; MPFB soldier with retargeted CC0 animation and head IK) |
 | 9. Add-ons: update check, error reports | Done except: a real Godot crash dump (`--crash-test`) and Windows not yet tried; app-reports PR #1 (Godot client) waits for merge |
-| 10. Tag v0.0.1 | Not started |
+| 10. Tag v0.0.1 | Done 2026-12-03: https://github.com/ssjrocks/war-sandbox/releases/tag/v0.0.1 (download checked: checksum, smoke test, update check) |
+
+**Open from Phase 0** (none block Phase 1):
+- Spike A part 2: needs a free Cesium ion access token from the user (ion.cesium.com, Community plan).
+- `--crash-test` with Godot's real crash handler (auto mode blocked it; needs the user's OK).
+- app-reports PR #1 (Godot client) to merge: https://github.com/ssjrocks/app-reports/pull/1
+
+**Next: Phase 1, first fight** (see BUILD_PLAN.md §8).
 
 ## Dev machine (not in the repo)
 
