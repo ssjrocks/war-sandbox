@@ -1,0 +1,18 @@
+{
+  "id": "pkp",
+  "name": "PKP Pecheneg machine gun",
+  "class": "machine_gun",
+  "ammo": [
+    "7n13"
+  ],
+  "rof_rpm": 100,
+  "burst": 6,
+  "cyclic_rpm": 650,
+  "magazine": 100,
+  "reload_s": 7,
+  "dispersion_mrad": 3.0,
+  "max_range_m": 1000,
+  "sources": [
+    "https://en.wikipedia.org/wiki/PK_machine_gun"
+  ]
+}

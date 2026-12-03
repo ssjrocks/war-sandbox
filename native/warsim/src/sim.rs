@@ -1,16 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The battle simulation: units, targeting, projectiles, damage.
+//! The battle simulation: units from the catalogue, their weapons, projectiles, armour and damage.
 //!
-//! Phase 0 version: every unit is a rifleman, two teams, no orders yet. Data is kept in flat
-//! arrays (structure of arrays) so it scales to thousands of units and projectiles.
+//! Phase 1 model: infantry and tracked vehicles; each weapon mount picks targets it can hurt (small
+//! arms: soft targets; armour-piercing guns: vehicles), fires bursts with magazines and reloads;
+//! projectiles fly with gravity and drag; vehicle hits compare penetration (falling off with range)
+//! against the armour of the face that was hit, adjusted for impact angle.
+//!
+//! Godot conventions: X east, Y up, Z south, metres; a unit with yaw θ faces (-sin θ, 0, -cos θ).
 
 use crate::Heightfield;
+use crate::catalogue::{
+    AmmoKind, Armour, Catalogue, MobilityKind, MountKind, UnitClass, WeaponClass,
+};
 use crate::rng::Rng;
+use std::collections::HashMap;
 
 pub const GRAVITY: f32 = 9.81;
 const NO_TARGET: u32 = u32::MAX;
-/// How many nearest enemies a unit checks line of sight to when looking for a target.
+/// Armour facing struck (0 front, 1 side, 2 rear/top) and its outward normal in world space.
+type Face = (u8, [f32; 3]);
+/// How many nearest enemies a mount checks line of sight to when looking for a target.
 const TARGET_CANDIDATES: usize = 4;
+/// A prone soldier: eye height, the height of what an enemy aims at, and the radius hits count in.
+const PRONE_EYE: f32 = 0.45;
+const PRONE_CENTRE: f32 = 0.25;
+const PRONE_RADIUS: f32 = 0.3;
 
 #[derive(Clone, Debug)]
 pub struct SimConfig {
@@ -18,23 +32,16 @@ pub struct SimConfig {
     pub tick: f32,
     /// Projectile integration steps per tick.
     pub projectile_substeps: u32,
-    pub engage_range: f32,
     pub retarget_interval: f32,
-    /// Mean seconds between shots while engaged.
-    pub fire_interval: f32,
-    pub muzzle_velocity: f32,
-    /// Drag constant k in a = -k |v| v (1/m). 0.0015 ≈ 5.56 mm ball losing half its speed by ~450 m.
-    pub drag_k: f32,
-    /// One-sigma aiming error in milliradians.
-    pub dispersion_mrad: f32,
-    pub damage: f32,
-    pub unit_speed: f32,
-    pub eye_height: f32,
-    /// Hit sphere centred `hit_height` above the unit's feet.
-    pub hit_radius: f32,
-    pub hit_height: f32,
     pub projectile_ttl: f32,
     pub grid_cell: f32,
+    /// A soldier's aiming error in combat (radians), on top of the weapon's own dispersion.
+    pub infantry_aim_error: f32,
+    /// Seconds an advancing soldier stays down after losing sight of his target.
+    pub stay_down: f32,
+    /// How close advancing units that see nothing go to the nearest enemy (metres).
+    pub standoff_vehicle: f32,
+    pub standoff_foot: f32,
 }
 
 impl Default for SimConfig {
@@ -42,19 +49,13 @@ impl Default for SimConfig {
         Self {
             tick: 0.05,
             projectile_substeps: 4,
-            engage_range: 800.0,
             retarget_interval: 1.0,
-            fire_interval: 0.4,
-            muzzle_velocity: 900.0,
-            drag_k: 0.0015,
-            dispersion_mrad: 2.5,
-            damage: 35.0,
-            unit_speed: 1.5,
-            eye_height: 1.6,
-            hit_radius: 0.45,
-            hit_height: 1.0,
-            projectile_ttl: 4.0,
+            projectile_ttl: 5.0,
             grid_cell: 100.0,
+            infantry_aim_error: 0.004,
+            stay_down: 6.0,
+            standoff_vehicle: 30.0,
+            standoff_foot: 25.0,
         }
     }
 }
@@ -65,9 +66,137 @@ pub struct Stats {
     pub shots: u64,
     pub hits: u64,
     pub kills: u64,
+    pub penetrations: u64,
+    pub non_penetrations: u64,
     pub ground_impacts: u64,
     pub expired: u64,
     pub los_checks: u64,
+}
+
+/// A weapon ready for the simulation (times in seconds, angles in radians).
+#[derive(Clone, Debug)]
+pub struct WeaponType {
+    pub id: String,
+    pub class: WeaponClass,
+    pub burst: u32,
+    pub burst_gap: f32,
+    pub burst_interval: f32,
+    pub magazine: u32,
+    pub reload: f32,
+    pub dispersion: f32,
+    pub range: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct AmmoType {
+    pub id: String,
+    pub kind: AmmoKind,
+    pub muzzle_velocity: f32,
+    pub drag_k: f32,
+    pub damage: f32,
+    pub penetration_mm: f32,
+    pub penetration_loss_per_m: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct MountType {
+    pub kind: MountKind,
+    pub weapon: usize,
+    pub ammo: usize,
+    pub rounds: u32,
+}
+
+/// A unit type ready for the simulation (speeds in m/s).
+#[derive(Clone, Debug)]
+pub struct UnitType {
+    pub id: String,
+    pub name: String,
+    pub faction: String,
+    pub class: UnitClass,
+    pub vehicle: bool,
+    pub road_speed: f32,
+    pub offroad_speed: f32,
+    pub turn_rate: f32,
+    pub hp: f32,
+    pub armour: Armour,
+    /// Width, height, length.
+    pub size: [f32; 3],
+    pub eye_height: f32,
+    pub model: String,
+    pub mounts: Vec<MountType>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Order {
+    /// Stay and fight from here.
+    Hold,
+    /// Go there, firing at what comes into view, then hold.
+    MoveTo { x: f32, z: f32 },
+    /// Move toward the enemy until something is in range and in sight, then fight.
+    Advance,
+}
+
+#[derive(Clone, Debug)]
+pub struct MountState {
+    cooldown: f32,
+    burst_left: u32,
+    in_mag: u32,
+    stock: u32,
+    target: u32,
+    retarget_in: f32,
+    /// Where this mount last aimed (for turret and weapon visuals).
+    pub aim: [f32; 3],
+    pub has_aim: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Unit {
+    pub ty: usize,
+    pub team: u8,
+    pub pos: [f32; 3],
+    pub heading: f32,
+    pub hp: f32,
+    pub alive: bool,
+    pub moving: bool,
+    /// Soldiers go prone when they engage and stand up to move.
+    pub prone: bool,
+    down_for: f32,
+    /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
+    goal: Option<[f32; 2]>,
+    goal_in: f32,
+    pub order: Order,
+    pub mounts: Vec<MountState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImpactKind {
+    Ground,
+    /// A soldier was hit.
+    Soft,
+    /// A round went through a vehicle's armour.
+    Penetration,
+    /// A round hit a vehicle but didn't get through.
+    Ricochet,
+}
+
+/// Things presentation needs to show (muzzle flashes, impacts, deaths). Drained by `take_events`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    Shot {
+        unit: u32,
+        mount: u8,
+        pos: [f32; 3],
+        dir: [f32; 3],
+        ammo: u16,
+    },
+    Impact {
+        pos: [f32; 3],
+        kind: ImpactKind,
+        ammo: u16,
+    },
+    Killed {
+        unit: u32,
+    },
 }
 
 /// Uniform grid over the map holding unit indices, rebuilt each tick (counting sort).
@@ -107,10 +236,10 @@ impl Grid {
         (ix, iz)
     }
 
-    fn rebuild(&mut self, pos: &[[f32; 3]], alive: &[bool]) {
+    fn rebuild(&mut self, units: &[Unit]) {
         self.start.iter_mut().for_each(|s| *s = 0);
-        for (p, _) in pos.iter().zip(alive).filter(|(_, a)| **a) {
-            let (ix, iz) = self.cell_of(p[0], p[2]);
+        for u in units.iter().filter(|u| u.alive) {
+            let (ix, iz) = self.cell_of(u.pos[0], u.pos[2]);
             self.start[iz * self.nx + ix + 1] += 1;
         }
         for i in 1..self.start.len() {
@@ -118,17 +247,12 @@ impl Grid {
         }
         self.items.resize(*self.start.last().unwrap() as usize, 0);
         let mut fill = self.start.clone();
-        for (i, (p, _)) in pos.iter().zip(alive).enumerate().filter(|(_, (_, a))| **a) {
-            let (ix, iz) = self.cell_of(p[0], p[2]);
+        for (i, u) in units.iter().enumerate().filter(|(_, u)| u.alive) {
+            let (ix, iz) = self.cell_of(u.pos[0], u.pos[2]);
             let c = iz * self.nx + ix;
             self.items[fill[c] as usize] = i as u32;
             fill[c] += 1;
         }
-    }
-
-    fn cell_items(&self, ix: usize, iz: usize) -> &[u32] {
-        let c = iz * self.nx + ix;
-        &self.items[self.start[c] as usize..self.start[c + 1] as usize]
     }
 
     /// Calls `f` for every unit in cells overlapping the square around (x, z).
@@ -137,7 +261,8 @@ impl Grid {
         let (x1, z1) = self.cell_of(x + r, z + r);
         for iz in z0..=z1 {
             for ix in x0..=x1 {
-                for &u in self.cell_items(ix, iz) {
+                let c = iz * self.nx + ix;
+                for &u in &self.items[self.start[c] as usize..self.start[c + 1] as usize] {
                     f(u);
                 }
             }
@@ -150,45 +275,137 @@ pub struct Sim {
     terrain: Heightfield,
     rng: Rng,
     time: f64,
-    // Units
-    pos: Vec<[f32; 3]>,
-    team: Vec<u8>,
-    hp: Vec<f32>,
-    alive: Vec<bool>,
-    target: Vec<u32>,
-    retarget_in: Vec<f32>,
-    cooldown: Vec<f32>,
-    // Projectiles
+    pub(crate) weapons: Vec<WeaponType>,
+    pub(crate) ammo: Vec<AmmoType>,
+    types: Vec<UnitType>,
+    type_index: HashMap<String, usize>,
+    catalogue: Catalogue,
+    units: Vec<Unit>,
+    // Projectiles (structure of arrays)
     p_pos: Vec<[f32; 3]>,
     p_vel: Vec<[f32; 3]>,
+    p_origin: Vec<[f32; 3]>,
     p_ttl: Vec<f32>,
     p_team: Vec<u8>,
+    p_ammo: Vec<u16>,
     grid: Grid,
+    events: Vec<Event>,
     stats: Stats,
 }
 
 impl Sim {
-    pub fn new(cfg: SimConfig, terrain: Heightfield, seed: u64) -> Self {
+    pub fn new(cfg: SimConfig, terrain: Heightfield, catalogue: Catalogue, seed: u64) -> Self {
         let grid = Grid::new(&terrain, cfg.grid_cell);
-        Self {
+        let mut sim = Self {
             cfg,
             terrain,
             rng: Rng::new(seed),
             time: 0.0,
-            pos: Vec::new(),
-            team: Vec::new(),
-            hp: Vec::new(),
-            alive: Vec::new(),
-            target: Vec::new(),
-            retarget_in: Vec::new(),
-            cooldown: Vec::new(),
+            weapons: Vec::new(),
+            ammo: Vec::new(),
+            types: Vec::new(),
+            type_index: HashMap::new(),
+            catalogue: Catalogue::default(),
+            units: Vec::new(),
             p_pos: Vec::new(),
             p_vel: Vec::new(),
+            p_origin: Vec::new(),
             p_ttl: Vec::new(),
             p_team: Vec::new(),
+            p_ammo: Vec::new(),
             grid,
+            events: Vec::new(),
             stats: Stats::default(),
+        };
+        sim.resolve(catalogue);
+        sim
+    }
+
+    /// Turns catalogue entries into simulation-ready types.
+    fn resolve(&mut self, cat: Catalogue) {
+        let ammo_index: HashMap<&str, usize> = cat
+            .ammo
+            .keys()
+            .enumerate()
+            .map(|(i, k)| (k.as_str(), i))
+            .collect();
+        let weapon_index: HashMap<&str, usize> = cat
+            .weapons
+            .keys()
+            .enumerate()
+            .map(|(i, k)| (k.as_str(), i))
+            .collect();
+        self.ammo = cat
+            .ammo
+            .values()
+            .map(|a| AmmoType {
+                id: a.id.clone(),
+                kind: a.kind,
+                muzzle_velocity: a.muzzle_velocity_mps,
+                drag_k: a.drag_k,
+                damage: a.damage,
+                penetration_mm: a.penetration_mm,
+                penetration_loss_per_m: a.penetration_loss_per_km / 1000.0,
+            })
+            .collect();
+        self.weapons = cat
+            .weapons
+            .values()
+            .map(|w| WeaponType {
+                id: w.id.clone(),
+                class: w.class,
+                burst: w.burst,
+                burst_gap: 60.0 / w.cyclic_rpm,
+                burst_interval: 60.0 * w.burst as f32 / w.rof_rpm,
+                magazine: w.magazine,
+                reload: w.reload_s,
+                dispersion: w.dispersion_mrad * 1e-3,
+                range: w.max_range_m,
+            })
+            .collect();
+        for u in cat.units.values() {
+            let vehicle = u.class.is_vehicle();
+            let mounts = u
+                .mounts
+                .iter()
+                .map(|m| {
+                    let (ammo_id, rounds) = m
+                        .ammo_load
+                        .iter()
+                        .next()
+                        .map(|(k, v)| (k.as_str(), *v))
+                        .unwrap_or(("", 0));
+                    MountType {
+                        kind: m.kind,
+                        weapon: weapon_index[m.weapon.as_str()],
+                        ammo: ammo_index.get(ammo_id).copied().unwrap_or(0),
+                        rounds,
+                    }
+                })
+                .collect();
+            self.type_index.insert(u.id.clone(), self.types.len());
+            self.types.push(UnitType {
+                id: u.id.clone(),
+                name: u.name.clone(),
+                faction: u.faction.clone(),
+                class: u.class,
+                vehicle,
+                road_speed: u.mobility.road_kmh / 3.6,
+                offroad_speed: u.mobility.offroad_kmh / 3.6,
+                turn_rate: match u.mobility.kind {
+                    MobilityKind::Foot => 6.0,
+                    MobilityKind::Tracked => 0.6,
+                    MobilityKind::Wheeled => 0.4,
+                },
+                hp: u.hp,
+                armour: u.armour.unwrap_or_default(),
+                size: u.size_m,
+                eye_height: if vehicle { u.size_m[1] * 0.85 } else { 1.6 },
+                model: u.model.clone(),
+                mounts,
+            });
         }
+        self.catalogue = cat;
     }
 
     pub fn config(&self) -> &SimConfig {
@@ -197,29 +414,34 @@ impl Sim {
     pub fn terrain(&self) -> &Heightfield {
         &self.terrain
     }
+    pub fn catalogue(&self) -> &Catalogue {
+        &self.catalogue
+    }
     pub fn time(&self) -> f64 {
         self.time
     }
     pub fn stats(&self) -> Stats {
         self.stats
     }
+    pub fn units(&self) -> &[Unit] {
+        &self.units
+    }
     pub fn unit_count(&self) -> usize {
-        self.pos.len()
+        self.units.len()
     }
-    pub fn positions(&self) -> &[[f32; 3]] {
-        &self.pos
+    pub fn types(&self) -> &[UnitType] {
+        &self.types
     }
-    pub fn teams(&self) -> &[u8] {
-        &self.team
+    pub fn type_by_id(&self, id: &str) -> Option<usize> {
+        self.type_index.get(id).copied()
     }
-    pub fn alive(&self) -> &[bool] {
-        &self.alive
+    pub fn ammo_types(&self) -> &[AmmoType] {
+        &self.ammo
     }
     pub fn alive_count(&self, team: u8) -> usize {
-        self.team
+        self.units
             .iter()
-            .zip(&self.alive)
-            .filter(|(t, a)| **t == team && **a)
+            .filter(|u| u.team == team && u.alive)
             .count()
     }
     pub fn projectile_positions(&self) -> &[[f32; 3]] {
@@ -228,141 +450,397 @@ impl Sim {
     pub fn projectile_velocities(&self) -> &[[f32; 3]] {
         &self.p_vel
     }
-
-    /// Adds a unit standing on the terrain at (x, z). Returns its index.
-    pub fn spawn(&mut self, team: u8, x: f32, z: f32) -> u32 {
-        let i = self.pos.len() as u32;
-        let stagger = self.rng.range(0.0, self.cfg.retarget_interval);
-        self.pos.push([x, self.terrain.height_at(x, z), z]);
-        self.team.push(team);
-        self.hp.push(100.0);
-        self.alive.push(true);
-        self.target.push(NO_TARGET);
-        self.retarget_in.push(stagger);
-        self.cooldown
-            .push(self.rng.range(0.0, self.cfg.fire_interval));
-        i
+    pub fn projectile_ammo(&self) -> &[u16] {
+        &self.p_ammo
+    }
+    /// Events since the last call.
+    pub fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
     }
 
-    /// Two opposing lines facing each other across X: team 0 west, team 1 east.
-    pub fn spawn_lines(&mut self, per_team: usize, separation: f32, front: f32) {
+    /// Adds a unit of catalogue type `type_id` standing on the terrain. New units hold position.
+    pub fn spawn(
+        &mut self,
+        type_id: &str,
+        team: u8,
+        x: f32,
+        z: f32,
+        heading: f32,
+    ) -> Result<u32, String> {
+        let ty = self
+            .type_by_id(type_id)
+            .ok_or_else(|| format!("unknown unit type '{type_id}'"))?;
+        let t = &self.types[ty];
+        let mounts = t
+            .mounts
+            .iter()
+            .map(|m| {
+                let w = &self.weapons[m.weapon];
+                let in_mag = m.rounds.min(w.magazine);
+                MountState {
+                    cooldown: self.rng.range(0.0, w.burst_interval),
+                    burst_left: 0,
+                    in_mag,
+                    stock: m.rounds - in_mag,
+                    target: NO_TARGET,
+                    retarget_in: self.rng.range(0.0, self.cfg.retarget_interval),
+                    aim: [0.0; 3],
+                    has_aim: false,
+                }
+            })
+            .collect();
+        let i = self.units.len() as u32;
+        self.units.push(Unit {
+            ty,
+            team,
+            pos: [x, self.terrain.height_at(x, z), z],
+            heading,
+            hp: t.hp,
+            alive: true,
+            moving: false,
+            prone: false,
+            down_for: 0.0,
+            goal: None,
+            goal_in: 0.0,
+            order: Order::Hold,
+            mounts,
+        });
+        Ok(i)
+    }
+
+    /// Spawns an ORBAT template in a line across its frontage, centred on (x, z), facing `heading`.
+    pub fn spawn_orbat(
+        &mut self,
+        orbat_id: &str,
+        team: u8,
+        x: f32,
+        z: f32,
+        heading: f32,
+    ) -> Result<Vec<u32>, String> {
+        let orbat = self
+            .catalogue
+            .orbats
+            .get(orbat_id)
+            .ok_or_else(|| format!("unknown ORBAT '{orbat_id}'"))?
+            .clone();
+        let list: Vec<&str> = orbat
+            .units
+            .iter()
+            .flat_map(|e| std::iter::repeat_n(e.unit.as_str(), e.count as usize))
+            .collect();
+        let n = list.len().max(1) as f32;
+        let right = [heading.cos(), -heading.sin()]; // (x, z) of the unit's right-hand side
+        let mut ids = Vec::with_capacity(list.len());
+        for (k, ty) in list.iter().enumerate() {
+            let along = -orbat.frontage_m * 0.5 + orbat.frontage_m * (k as f32 + 0.5) / n;
+            let jitter = [self.rng.range(-2.0, 2.0), self.rng.range(-2.0, 2.0)];
+            let px = x + right[0] * along + jitter[0];
+            let pz = z + right[1] * along + jitter[1];
+            ids.push(self.spawn(ty, team, px, pz, heading)?);
+        }
+        Ok(ids)
+    }
+
+    /// Two opposing lines across X (team 0 west, facing east; team 1 east, facing west), advancing.
+    pub fn spawn_lines(
+        &mut self,
+        type_ids: [&str; 2],
+        per_team: usize,
+        separation: f32,
+        front: f32,
+    ) -> Result<(), String> {
         for team in 0..2u8 {
             let x = if team == 0 {
                 -separation * 0.5
             } else {
                 separation * 0.5
             };
+            let heading = if team == 0 {
+                -std::f32::consts::FRAC_PI_2
+            } else {
+                std::f32::consts::FRAC_PI_2
+            };
             for k in 0..per_team {
                 let z = -front * 0.5 + front * (k as f32 + 0.5) / per_team as f32;
                 let jx = self.rng.range(-15.0, 15.0);
                 let jz = self.rng.range(-2.0, 2.0);
-                self.spawn(team, x + jx, z + jz);
+                let id = self.spawn(type_ids[team as usize], team, x + jx, z + jz, heading)?;
+                self.units[id as usize].order = Order::Advance;
             }
+        }
+        Ok(())
+    }
+
+    pub fn order(&mut self, unit: u32, order: Order) {
+        if let Some(u) = self.units.get_mut(unit as usize) {
+            u.order = order;
         }
     }
 
     /// Advances the simulation by one tick.
     pub fn step(&mut self) {
-        self.grid.rebuild(&self.pos, &self.alive);
+        self.grid.rebuild(&self.units);
         self.update_targets();
-        self.move_and_fire();
+        self.move_units();
+        self.fire_mounts();
         self.update_projectiles();
         self.time += self.cfg.tick as f64;
         self.stats.ticks += 1;
     }
 
+    /// Position of the nearest living enemy, searching outward through the grid.
+    fn nearest_enemy(&self, i: usize) -> Option<[f32; 2]> {
+        let (me, team) = (self.units[i].pos, self.units[i].team);
+        let span = (self.terrain.max_x() - self.terrain.min_x())
+            .max(self.terrain.max_z() - self.terrain.min_z());
+        let mut r = 250.0f32;
+        loop {
+            let mut best = (r * r, None);
+            self.grid.for_each_near(me[0], me[2], r, |u| {
+                let o = &self.units[u as usize];
+                if o.team == team || !o.alive {
+                    return;
+                }
+                let d2 = (o.pos[0] - me[0]).powi(2) + (o.pos[2] - me[2]).powi(2);
+                if d2 < best.0 {
+                    best = (d2, Some([o.pos[0], o.pos[2]]));
+                }
+            });
+            if best.1.is_some() || r > span * 1.5 {
+                return best.1;
+            }
+            r *= 2.0;
+        }
+    }
+
     fn eye(&self, i: usize) -> [f32; 3] {
-        let p = self.pos[i];
-        [p[0], p[1] + self.cfg.eye_height, p[2]]
+        let u = &self.units[i];
+        let h = if u.prone {
+            PRONE_EYE
+        } else {
+            self.types[u.ty].eye_height
+        };
+        [u.pos[0], u.pos[1] + h, u.pos[2]]
+    }
+
+    /// The point enemies aim at.
+    fn centre(&self, i: usize) -> [f32; 3] {
+        let u = &self.units[i];
+        let h = if u.prone {
+            PRONE_CENTRE
+        } else {
+            self.types[u.ty].size[1] * 0.55
+        };
+        [u.pos[0], u.pos[1] + h, u.pos[2]]
     }
 
     fn update_targets(&mut self) {
         let dt = self.cfg.tick;
-        let range = self.cfg.engage_range;
-        for i in 0..self.pos.len() {
-            if !self.alive[i] {
+        for i in 0..self.units.len() {
+            if !self.units[i].alive {
                 continue;
             }
-            let t = self.target[i];
-            let target_lost = t != NO_TARGET && !self.alive[t as usize];
-            self.retarget_in[i] -= dt;
-            if self.retarget_in[i] > 0.0 && !target_lost {
-                continue;
-            }
-            self.retarget_in[i] = self.cfg.retarget_interval;
-
-            // Nearest few enemies within range, closest first.
-            let me = self.pos[i];
-            let my_team = self.team[i];
-            let mut best: [(f32, u32); TARGET_CANDIDATES] =
-                [(f32::MAX, NO_TARGET); TARGET_CANDIDATES];
-            let (pos, team) = (&self.pos, &self.team);
-            self.grid.for_each_near(me[0], me[2], range, |u| {
-                if team[u as usize] == my_team {
-                    return;
+            let (me, my_team, ty) = (self.units[i].pos, self.units[i].team, self.units[i].ty);
+            for m in 0..self.units[i].mounts.len() {
+                let mt = self.types[ty].mounts[m].clone();
+                let t = self.units[i].mounts[m].target;
+                let lost = t != NO_TARGET && !self.units[t as usize].alive;
+                let st = &mut self.units[i].mounts[m];
+                st.retarget_in -= dt;
+                if (st.retarget_in > 0.0 && !lost) || (st.in_mag == 0 && st.stock == 0) {
+                    continue;
                 }
-                let q = pos[u as usize];
-                let d2 = (q[0] - me[0]).powi(2) + (q[2] - me[2]).powi(2);
-                if d2 > range * range || d2 >= best[TARGET_CANDIDATES - 1].0 {
-                    return;
+                st.retarget_in = self.cfg.retarget_interval;
+                let range = self.weapons[mt.weapon].range;
+                let mut best = [(f32::MAX, NO_TARGET); TARGET_CANDIDATES];
+                let units = &self.units;
+                let types = &self.types;
+                let ammo = &self.ammo;
+                self.grid.for_each_near(me[0], me[2], range, |u| {
+                    let other = &units[u as usize];
+                    if other.team == my_team || !other.alive {
+                        return;
+                    }
+                    let piercing = ammo[mt.ammo].penetration_mm > 0.0;
+                    if piercing != types[other.ty].vehicle {
+                        return;
+                    }
+                    let d2 = (other.pos[0] - me[0]).powi(2) + (other.pos[2] - me[2]).powi(2);
+                    if d2 > range * range || d2 >= best[TARGET_CANDIDATES - 1].0 {
+                        return;
+                    }
+                    let mut k = TARGET_CANDIDATES - 1;
+                    while k > 0 && best[k - 1].0 > d2 {
+                        best[k] = best[k - 1];
+                        k -= 1;
+                    }
+                    best[k] = (d2, u);
+                });
+                let eye = self.eye(i);
+                let mut chosen = NO_TARGET;
+                for &(_, u) in best.iter().take_while(|(_, u)| *u != NO_TARGET) {
+                    self.stats.los_checks += 1;
+                    if self.terrain.line_of_sight(eye, self.centre(u as usize)) {
+                        chosen = u;
+                        break;
+                    }
                 }
-                let mut k = TARGET_CANDIDATES - 1;
-                while k > 0 && best[k - 1].0 > d2 {
-                    best[k] = best[k - 1];
-                    k -= 1;
-                }
-                best[k] = (d2, u);
-            });
-
-            let eye = self.eye(i);
-            self.target[i] = NO_TARGET;
-            for &(_, u) in best.iter().take_while(|(_, u)| *u != NO_TARGET) {
-                let q = self.pos[u as usize];
-                self.stats.los_checks += 1;
-                if self
-                    .terrain
-                    .line_of_sight(eye, [q[0], q[1] + self.cfg.hit_height, q[2]])
-                {
-                    self.target[i] = u;
-                    break;
+                let st = &mut self.units[i].mounts[m];
+                st.target = chosen;
+                if chosen == NO_TARGET {
+                    st.burst_left = 0;
                 }
             }
         }
     }
 
-    fn move_and_fire(&mut self) {
+    fn engaged(&self, i: usize) -> bool {
+        self.units[i].mounts.iter().any(|m| m.target != NO_TARGET)
+    }
+
+    fn move_units(&mut self) {
         let dt = self.cfg.tick;
-        for i in 0..self.pos.len() {
-            if !self.alive[i] {
+        for i in 0..self.units.len() {
+            if !self.units[i].alive {
                 continue;
             }
-            let t = self.target[i];
-            if t != NO_TARGET && self.alive[t as usize] {
-                self.cooldown[i] -= dt;
-                if self.cooldown[i] <= 0.0 {
-                    self.fire(i, t as usize);
-                    self.cooldown[i] = self.cfg.fire_interval * self.rng.range(0.7, 1.3);
+            let ty = &self.types[self.units[i].ty];
+            let engaged = self.engaged(i);
+            if !ty.vehicle {
+                let u = &mut self.units[i];
+                if engaged {
+                    u.prone = true;
+                    u.down_for = self.cfg.stay_down;
+                } else {
+                    u.down_for -= dt;
                 }
-            } else {
-                // Advance toward the enemy side until something is in sight.
-                let dir = if self.team[i] == 0 { 1.0 } else { -1.0 };
-                let x = (self.pos[i][0] + dir * self.cfg.unit_speed * dt)
-                    .clamp(self.terrain.min_x(), self.terrain.max_x());
-                let z = self.pos[i][2];
-                self.pos[i] = [x, self.terrain.height_at(x, z), z];
+            }
+            let u = &self.units[i];
+            let (goal, arrive) = match u.order {
+                Order::Hold => (None, 0.0),
+                Order::MoveTo { x, z } => (Some([x, z]), if ty.vehicle { 6.0 } else { 2.0 }),
+                Order::Advance if engaged || (u.prone && u.down_for > 0.0) => (None, 0.0),
+                Order::Advance => {
+                    // Close on the nearest enemy until something comes into sight.
+                    if u.goal_in <= 0.0 {
+                        let g = self.nearest_enemy(i);
+                        let u = &mut self.units[i];
+                        u.goal = g;
+                        u.goal_in = self.cfg.retarget_interval;
+                    } else {
+                        self.units[i].goal_in -= dt;
+                    }
+                    let standoff = if ty.vehicle {
+                        self.cfg.standoff_vehicle
+                    } else {
+                        self.cfg.standoff_foot
+                    };
+                    (self.units[i].goal, standoff)
+                }
+            };
+            let u = &self.units[i];
+            let Some(goal) = goal else {
+                self.units[i].moving = false;
+                continue;
+            };
+            let (dx, dz) = (goal[0] - u.pos[0], goal[1] - u.pos[2]);
+            let dist = (dx * dx + dz * dz).sqrt();
+            if dist < arrive {
+                let u = &mut self.units[i];
+                u.moving = false;
+                if matches!(u.order, Order::MoveTo { .. }) {
+                    u.order = Order::Hold;
+                }
+                continue;
+            }
+            // Yaw that faces (dx, dz): forward is (-sin θ, -cos θ).
+            let want = (-dx).atan2(-dz);
+            let diff = wrap_angle(want - u.heading);
+            let turn = ty.turn_rate * dt;
+            let heading = u.heading + diff.clamp(-turn, turn);
+            let facing = if ty.vehicle { diff.abs() < 0.5 } else { true };
+            // Slope: slower uphill.
+            let step = (ty.offroad_speed * dt).min(dist);
+            let (fx, fz) = (dx / dist, dz / dist);
+            let ahead = self
+                .terrain
+                .height_at(u.pos[0] + fx * 2.0, u.pos[2] + fz * 2.0);
+            let grade = (ahead - u.pos[1]) / 2.0;
+            let slope_factor = (1.0 - grade.max(0.0) * 3.0).clamp(0.25, 1.0);
+            let mv = if facing { step * slope_factor } else { 0.0 };
+            let x = (u.pos[0] + fx * mv).clamp(self.terrain.min_x(), self.terrain.max_x());
+            let z = (u.pos[2] + fz * mv).clamp(self.terrain.min_z(), self.terrain.max_z());
+            let y = self.terrain.height_at(x, z);
+            let u = &mut self.units[i];
+            u.heading = if ty.vehicle { heading } else { want };
+            u.pos = [x, y, z];
+            u.moving = mv > 0.0;
+            if u.moving {
+                u.prone = false;
             }
         }
     }
 
-    /// Aim at the target's centre with gravity-drop compensation (drag included) plus random error.
-    fn fire(&mut self, shooter: usize, target: usize) {
-        let from = self.eye(shooter);
-        let q = self.pos[target];
-        let to = [q[0], q[1] + self.cfg.hit_height, q[2]];
-        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    fn fire_mounts(&mut self) {
+        let dt = self.cfg.tick;
+        for i in 0..self.units.len() {
+            if !self.units[i].alive {
+                continue;
+            }
+            for m in 0..self.units[i].mounts.len() {
+                let mt = self.types[self.units[i].ty].mounts[m].clone();
+                let w = self.weapons[mt.weapon].clone();
+                let st = &mut self.units[i].mounts[m];
+                st.cooldown -= dt;
+                let t = st.target;
+                if t == NO_TARGET || !self.units[t as usize].alive {
+                    continue;
+                }
+                let st = &self.units[i].mounts[m];
+                if st.cooldown > 0.0 || st.in_mag == 0 {
+                    continue;
+                }
+                self.fire(i, m, t as usize, &mt, &w);
+                let jitter = self.rng.range(0.85, 1.15);
+                let st = &mut self.units[i].mounts[m];
+                st.in_mag -= 1;
+                if st.burst_left == 0 {
+                    st.burst_left = w.burst;
+                }
+                st.burst_left -= 1;
+                st.cooldown = if st.burst_left > 0 {
+                    w.burst_gap
+                } else {
+                    (w.burst_interval - (w.burst - 1) as f32 * w.burst_gap).max(w.burst_gap)
+                        * jitter
+                };
+                if st.in_mag == 0 && st.stock > 0 {
+                    let load = st.stock.min(w.magazine);
+                    st.stock -= load;
+                    st.in_mag = load;
+                    st.burst_left = 0;
+                    st.cooldown += w.reload;
+                }
+            }
+        }
+    }
+
+    /// Aims at the target's centre with drop compensation (drag included) plus random error.
+    fn fire(
+        &mut self,
+        shooter: usize,
+        mount: usize,
+        target: usize,
+        mt: &MountType,
+        w: &WeaponType,
+    ) {
+        let ty = &self.types[self.units[shooter].ty];
+        let to = self.centre(target);
+        let eye = self.eye(shooter);
+        let (dx, dy, dz) = (to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]);
         let range = (dx * dx + dz * dz).sqrt().max(0.1);
-        let v = self.cfg.muzzle_velocity;
-        let k = self.cfg.drag_k;
+        let a = &self.ammo[mt.ammo];
+        let (v, k) = (a.muzzle_velocity, a.drag_k);
         // Time of flight with drag: x(t) = ln(1 + k v t) / k  =>  t = (e^{kR} - 1) / (k v).
         let tof = if k > 0.0 {
             ((k * range).exp() - 1.0) / (k * v)
@@ -370,35 +848,71 @@ impl Sim {
             range / v
         };
         let drop = 0.5 * GRAVITY * tof * tof;
-        let err = self.cfg.dispersion_mrad * 1e-3;
+        // Soldiers add their own aiming error, more on the move; vehicle guns are stabilised.
+        let err = if ty.vehicle {
+            w.dispersion
+        } else {
+            let e = w.dispersion.hypot(self.cfg.infantry_aim_error);
+            if self.units[shooter].moving {
+                e * 2.5
+            } else {
+                e
+            }
+        };
         let pitch = (dy + drop).atan2(range) + self.rng.normal() * err;
         let yaw = dz.atan2(dx) + self.rng.normal() * err;
-        let vel = [
-            v * pitch.cos() * yaw.cos(),
-            v * pitch.sin(),
-            v * pitch.cos() * yaw.sin(),
+        let dir = [
+            pitch.cos() * yaw.cos(),
+            pitch.sin(),
+            pitch.cos() * yaw.sin(),
         ];
-        self.spawn_projectile(from, vel, self.team[shooter]);
+        // Muzzle a little ahead of the sight (a tank's barrel), so rounds start outside the shooter.
+        let reach = if ty.vehicle { ty.size[2] * 0.6 } else { 0.6 };
+        let vehicle = ty.vehicle;
+        let pos = [
+            eye[0] + dir[0] * reach,
+            eye[1] + dir[1] * reach,
+            eye[2] + dir[2] * reach,
+        ];
+        let vel = [dir[0] * v, dir[1] * v, dir[2] * v];
+        let team = self.units[shooter].team;
+        self.spawn_projectile(pos, vel, team, mt.ammo as u16);
+        if !vehicle {
+            self.units[shooter].heading = (-dx).atan2(-dz); // soldiers face what they shoot at
+        }
+        let st = &mut self.units[shooter].mounts[mount];
+        st.aim = to;
+        st.has_aim = true;
+        self.events.push(Event::Shot {
+            unit: shooter as u32,
+            mount: mount as u8,
+            pos,
+            dir,
+            ammo: mt.ammo as u16,
+        });
         self.stats.shots += 1;
     }
 
-    pub(crate) fn spawn_projectile(&mut self, pos: [f32; 3], vel: [f32; 3], team: u8) {
+    pub(crate) fn spawn_projectile(&mut self, pos: [f32; 3], vel: [f32; 3], team: u8, ammo: u16) {
         self.p_pos.push(pos);
         self.p_vel.push(vel);
+        self.p_origin.push(pos);
         self.p_ttl.push(self.cfg.projectile_ttl);
         self.p_team.push(team);
+        self.p_ammo.push(ammo);
     }
 
     fn update_projectiles(&mut self) {
         let dt = self.cfg.tick;
         let n_sub = self.cfg.projectile_substeps.max(1);
         let h = dt / n_sub as f32;
-        let k = self.cfg.drag_k;
         let mut j = 0;
         while j < self.p_pos.len() {
             let mut remove = false;
             let mut p = self.p_pos[j];
             let mut v = self.p_vel[j];
+            let ammo = self.p_ammo[j] as usize;
+            let k = self.ammo[ammo].drag_k;
             for _ in 0..n_sub {
                 let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
                 v = [
@@ -407,8 +921,8 @@ impl Sim {
                     v[2] - k * speed * v[2] * h,
                 ];
                 let np = [p[0] + v[0] * h, p[1] + v[1] * h, p[2] + v[2] * h];
-                if let Some(u) = self.find_hit(p, np, self.p_team[j]) {
-                    self.apply_hit(u);
+                if let Some((u, at, face)) = self.find_hit(p, np, self.p_team[j]) {
+                    self.apply_hit(u, j, at, face, v);
                     remove = true;
                     break;
                 }
@@ -419,6 +933,11 @@ impl Sim {
                 }
                 if np[1] < self.terrain.height_at(np[0], np[2]) {
                     self.stats.ground_impacts += 1;
+                    self.events.push(Event::Impact {
+                        pos: np,
+                        kind: ImpactKind::Ground,
+                        ammo: ammo as u16,
+                    });
                     remove = true;
                     break;
                 }
@@ -432,8 +951,10 @@ impl Sim {
             if remove {
                 self.p_pos.swap_remove(j);
                 self.p_vel.swap_remove(j);
+                self.p_origin.swap_remove(j);
                 self.p_ttl.swap_remove(j);
                 self.p_team.swap_remove(j);
+                self.p_ammo.swap_remove(j);
             } else {
                 self.p_pos[j] = p;
                 self.p_vel[j] = v;
@@ -442,37 +963,108 @@ impl Sim {
         }
     }
 
-    /// First enemy (by grid order) whose hit sphere the segment a→b passes through.
-    fn find_hit(&self, a: [f32; 3], b: [f32; 3], team: u8) -> Option<usize> {
-        let r = self.cfg.hit_radius;
+    /// First enemy hit by the segment a→b: (unit, hit point, face) where face is the armour facing
+    /// struck (0 front, 1 side, 2 rear/top) and its world-space normal.
+    fn find_hit(&self, a: [f32; 3], b: [f32; 3], team: u8) -> Option<(usize, [f32; 3], Face)> {
         let mid = [(a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5];
-        let half = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt() * 0.5 + r;
-        let mut hit = None;
+        let half = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt() * 0.5 + 6.0;
+        let mut best: Option<(f32, usize, [f32; 3], Face)> = None;
         self.grid.for_each_near(mid[0], mid[1], half, |u| {
             let u = u as usize;
-            if hit.is_some() || self.team[u] == team || !self.alive[u] {
+            let unit = &self.units[u];
+            if unit.team == team || !unit.alive {
                 return;
             }
-            let q = self.pos[u];
-            let c = [q[0], q[1] + self.cfg.hit_height, q[2]];
-            if segment_point_dist2(a, b, c) <= r * r {
-                hit = Some(u);
+            let ty = &self.types[unit.ty];
+            let hit = if ty.vehicle {
+                let c = [unit.pos[0], unit.pos[1] + ty.size[1] * 0.5, unit.pos[2]];
+                let half = [ty.size[0] * 0.5, ty.size[1] * 0.5, ty.size[2] * 0.5];
+                segment_obb(a, b, c, half, unit.heading)
+            } else {
+                let (h, r) = if unit.prone {
+                    (PRONE_CENTRE, PRONE_RADIUS)
+                } else {
+                    (ty.size[1] * 0.55, ty.size[0] * 0.75)
+                };
+                let c = [unit.pos[0], unit.pos[1] + h, unit.pos[2]];
+                segment_sphere(a, b, c, r).map(|t| (t, (1u8, [0.0, 0.0, 0.0])))
+            };
+            if let Some((t, face)) = hit
+                && best.as_ref().is_none_or(|b| t < b.0)
+            {
+                let at = [
+                    a[0] + (b[0] - a[0]) * t,
+                    a[1] + (b[1] - a[1]) * t,
+                    a[2] + (b[2] - a[2]) * t,
+                ];
+                best = Some((t, u, at, face));
             }
         });
-        hit
+        best.map(|(_, u, at, face)| (u, at, face))
     }
 
-    fn apply_hit(&mut self, u: usize) {
+    fn apply_hit(&mut self, u: usize, projectile: usize, at: [f32; 3], face: Face, vel: [f32; 3]) {
         self.stats.hits += 1;
-        self.hp[u] -= self.cfg.damage;
-        if self.hp[u] <= 0.0 && self.alive[u] {
-            self.alive[u] = false;
+        let ammo_i = self.p_ammo[projectile] as usize;
+        let ammo = self.ammo[ammo_i].clone();
+        let ty = &self.types[self.units[u].ty];
+        let kind = if ty.vehicle {
+            let o = self.p_origin[projectile];
+            let dist =
+                ((at[0] - o[0]).powi(2) + (at[1] - o[1]).powi(2) + (at[2] - o[2]).powi(2)).sqrt();
+            let pen = ammo.penetration_mm * (1.0 - ammo.penetration_loss_per_m * dist).max(0.0);
+            let base = match face.0 {
+                0 => ty.armour.front_mm,
+                1 => ty.armour.side_mm,
+                _ => ty.armour.rear_mm,
+            };
+            // Sloped or angled hits meet more armour; capped at 3x.
+            let speed = (vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2])
+                .sqrt()
+                .max(1e-3);
+            let cos = -(vel[0] * face.1[0] + vel[1] * face.1[1] + vel[2] * face.1[2]) / speed;
+            let effective = base / cos.clamp(0.33, 1.0);
+            if pen > 0.0 && pen >= effective {
+                self.stats.penetrations += 1;
+                let dmg = ammo.damage * self.rng.range(0.6, 1.6);
+                self.damage(u, dmg);
+                ImpactKind::Penetration
+            } else {
+                self.stats.non_penetrations += 1;
+                ImpactKind::Ricochet
+            }
+        } else {
+            // Wide spread: from a graze to a hit that puts a soldier out of the fight at once.
+            let dmg = ammo.damage * self.rng.range(0.5, 2.0);
+            self.damage(u, dmg);
+            ImpactKind::Soft
+        };
+        self.events.push(Event::Impact {
+            pos: at,
+            kind,
+            ammo: ammo_i as u16,
+        });
+    }
+
+    fn damage(&mut self, u: usize, amount: f32) {
+        let unit = &mut self.units[u];
+        unit.hp -= amount;
+        if unit.hp <= 0.0 && unit.alive {
+            unit.alive = false;
+            unit.moving = false;
             self.stats.kills += 1;
+            self.events.push(Event::Killed { unit: u as u32 });
         }
     }
 }
 
-fn segment_point_dist2(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f32 {
+fn wrap_angle(a: f32) -> f32 {
+    let t = std::f32::consts::TAU;
+    (a + std::f32::consts::PI).rem_euclid(t) - std::f32::consts::PI
+}
+
+/// Parameter t in [0, 1] where segment a→b first comes within `r` of `c`, if it does.
+fn segment_sphere(a: [f32; 3], b: [f32; 3], c: [f32; 3], r: f32) -> Option<f32> {
     let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
@@ -482,16 +1074,93 @@ fn segment_point_dist2(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f32 {
         0.0
     };
     let d = [ac[0] - ab[0] * t, ac[1] - ab[1] * t, ac[2] - ab[2] * t];
-    d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= r * r).then_some(t)
+}
+
+/// Where segment a→b enters a box (centre c, half-extents `half` in its own frame, turned by `yaw`
+/// about +Y). Returns t in [0, 1] and the face: 0 front (local -Z), 1 side (±X), 2 rear/top/bottom,
+/// with the face's outward normal in world space.
+pub(crate) fn segment_obb(
+    a: [f32; 3],
+    b: [f32; 3],
+    c: [f32; 3],
+    half: [f32; 3],
+    yaw: f32,
+) -> Option<(f32, Face)> {
+    let (s, co) = yaw.sin_cos();
+    // World -> local (inverse of rotating by yaw about +Y).
+    let to_local = |p: [f32; 3]| {
+        let (x, y, z) = (p[0] - c[0], p[1] - c[1], p[2] - c[2]);
+        [x * co - z * s, y, x * s + z * co]
+    };
+    let (la, lb) = (to_local(a), to_local(b));
+    let d = [lb[0] - la[0], lb[1] - la[1], lb[2] - la[2]];
+    let (mut t_enter, mut t_exit) = (0.0f32, 1.0f32);
+    let mut axis = usize::MAX;
+    let mut sign = 0.0f32;
+    for i in 0..3 {
+        if d[i].abs() < 1e-9 {
+            if la[i] < -half[i] || la[i] > half[i] {
+                return None;
+            }
+            continue;
+        }
+        let t1 = (-half[i] - la[i]) / d[i];
+        let t2 = (half[i] - la[i]) / d[i];
+        let (enter, exit, s) = if t1 < t2 {
+            (t1, t2, -1.0)
+        } else {
+            (t2, t1, 1.0)
+        };
+        if enter > t_enter {
+            t_enter = enter;
+            axis = i;
+            sign = s;
+        }
+        t_exit = t_exit.min(exit);
+        if t_enter > t_exit {
+            return None;
+        }
+    }
+    if axis == usize::MAX {
+        // Started inside the box: call it the face the round is heading away from.
+        axis = 2;
+        sign = if d[2] > 0.0 { -1.0 } else { 1.0 };
+    }
+    let mut n = [0.0f32; 3];
+    n[axis] = sign;
+    let face = match (axis, sign < 0.0) {
+        (2, true) => 0,
+        (0, _) => 1,
+        _ => 2,
+    };
+    // Local -> world normal (rotate by yaw).
+    let world = [n[0] * co + n[2] * s, n[1], -n[0] * s + n[2] * co];
+    Some((t_enter, (face, world)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
-    fn flat_sim(cfg: SimConfig) -> Sim {
-        Sim::new(cfg, Heightfield::flat(1001, 1001, 2.0, 0.0), 1)
+    fn real_catalogue() -> Catalogue {
+        Catalogue::load_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/data/catalogue"),
+        )
+        .unwrap()
     }
+
+    fn flat_sim(cat: Catalogue) -> Sim {
+        Sim::new(
+            SimConfig::default(),
+            Heightfield::flat(1001, 1001, 4.0, 0.0),
+            cat,
+            1,
+        )
+    }
+
+    const TEST_TYPES: [&str; 2] = ["test_rifleman_blue", "test_rifleman_red"];
 
     #[test]
     fn same_seed_same_battle() {
@@ -499,26 +1168,25 @@ mod tests {
             let mut s = Sim::new(
                 SimConfig::default(),
                 Heightfield::test_hills(2000.0, 4.0),
+                Catalogue::builtin_test(),
                 99,
             );
-            s.spawn_lines(60, 500.0, 400.0);
+            s.spawn_lines(TEST_TYPES, 60, 500.0, 400.0).unwrap();
             for _ in 0..400 {
                 s.step();
             }
-            (s.stats(), s.positions().to_vec(), s.alive().to_vec())
+            let snapshot: Vec<_> = s.units().iter().map(|u| (u.pos, u.alive)).collect();
+            (s.stats(), snapshot)
         };
         assert_eq!(run(), run());
     }
 
     #[test]
     fn projectile_drops_like_gravity_without_drag() {
-        let cfg = SimConfig {
-            drag_k: 0.0,
-            projectile_substeps: 8,
-            ..SimConfig::default()
-        };
-        let mut s = flat_sim(cfg);
-        s.spawn_projectile([-900.0, 100.0, 0.0], [800.0, 0.0, 0.0], 0);
+        let mut s = flat_sim(Catalogue::builtin_test());
+        s.ammo[0].drag_k = 0.0;
+        s.cfg.projectile_substeps = 8;
+        s.spawn_projectile([-900.0, 100.0, 0.0], [800.0, 0.0, 0.0], 0, 0);
         for _ in 0..10 {
             s.step(); // 0.5 s
         }
@@ -534,8 +1202,8 @@ mod tests {
 
     #[test]
     fn drag_slows_bullets() {
-        let mut s = flat_sim(SimConfig::default());
-        s.spawn_projectile([-900.0, 100.0, 0.0], [900.0, 0.0, 0.0], 0);
+        let mut s = flat_sim(Catalogue::builtin_test());
+        s.spawn_projectile([-900.0, 100.0, 0.0], [900.0, 0.0, 0.0], 0, 0);
         for _ in 0..10 {
             s.step();
         }
@@ -547,8 +1215,8 @@ mod tests {
 
     #[test]
     fn squads_in_the_open_fight() {
-        let mut s = flat_sim(SimConfig::default());
-        s.spawn_lines(10, 300.0, 100.0);
+        let mut s = flat_sim(Catalogue::builtin_test());
+        s.spawn_lines(TEST_TYPES, 10, 300.0, 100.0).unwrap();
         for _ in 0..600 {
             s.step(); // 30 s
         }
@@ -557,19 +1225,159 @@ mod tests {
         assert!(st.hits > 10, "{st:?}");
         assert!(st.kills > 0, "{st:?}");
         assert_eq!(st.kills as usize, 20 - s.alive_count(0) - s.alive_count(1));
+        let events = s.take_events();
+        assert!(events.iter().any(|e| matches!(e, Event::Shot { .. })));
+        assert!(events.iter().any(|e| matches!(e, Event::Killed { .. })));
     }
 
     #[test]
     fn ridge_blocks_fire() {
-        // 25 m ridge between the lines; units stop at the ridge foot (they only advance in X
-        // when nothing is visible), so run briefly while they are still apart.
         let terrain = Heightfield::from_fn(1001, 1001, 2.0, |x, _| (25.0 - x.abs() * 0.5).max(0.0));
-        let mut s = Sim::new(SimConfig::default(), terrain, 3);
-        s.spawn_lines(10, 400.0, 100.0);
+        let mut s = Sim::new(SimConfig::default(), terrain, Catalogue::builtin_test(), 3);
+        s.spawn_lines(TEST_TYPES, 10, 400.0, 100.0).unwrap();
         for _ in 0..100 {
-            s.step(); // 5 s, lines move only ~7.5 m
+            s.step(); // 5 s
         }
         assert_eq!(s.stats().shots, 0);
         assert!(s.stats().los_checks > 0);
+    }
+
+    #[test]
+    fn move_order_arrives_and_holds() {
+        let mut s = flat_sim(real_catalogue());
+        let u = s.spawn("us_rifleman", 0, 0.0, 0.0, 0.0).unwrap();
+        s.order(u, Order::MoveTo { x: 60.0, z: -80.0 });
+        // 100 m at 5 km/h off road takes ~72 s.
+        for _ in 0..(90.0 / 0.05) as usize {
+            s.step();
+        }
+        let p = s.units()[u as usize].pos;
+        assert!(
+            (p[0] - 60.0).abs() < 2.5 && (p[2] + 80.0).abs() < 2.5,
+            "at {p:?}"
+        );
+        assert_eq!(s.units()[u as usize].order, Order::Hold);
+    }
+
+    #[test]
+    fn platoons_trade_fire() {
+        use std::f32::consts::FRAC_PI_2;
+        let mut s = flat_sim(real_catalogue());
+        s.spawn_orbat("us_rifle_platoon", 0, -225.0, 0.0, -FRAC_PI_2)
+            .unwrap();
+        s.spawn_orbat("ru_motor_rifle_platoon", 1, 225.0, 0.0, FRAC_PI_2)
+            .unwrap();
+        let (blue0, red0) = (s.alive_count(0), s.alive_count(1));
+        for _ in 0..(120.0 / 0.05) as usize {
+            s.step();
+        }
+        let (blue, red) = (blue0 - s.alive_count(0), red0 - s.alive_count(1));
+        let st = s.stats();
+        // A firefight at 450 m takes minutes, not seconds; both sides lose men, and the bigger
+        // platoon wins. Engaged soldiers lie down.
+        assert!(blue > 0 && red > 0, "losses blue {blue} red {red}: {st:?}");
+        assert!(red > blue, "losses blue {blue} red {red}: {st:?}");
+        assert!(
+            s.alive_count(1) > 0,
+            "red wiped out within 2 minutes: {st:?}"
+        );
+        assert!(s.units().iter().any(|u| u.alive && u.prone));
+    }
+
+    #[test]
+    fn small_arms_leave_tanks_alone() {
+        let mut s = flat_sim(real_catalogue());
+        let tank = s.spawn("t_90m", 1, 200.0, 0.0, 0.0).unwrap();
+        for k in 0..10 {
+            s.spawn("us_rifleman", 0, -100.0, k as f32 * 5.0, 0.0)
+                .unwrap();
+        }
+        for _ in 0..400 {
+            s.step();
+        }
+        // Riflemen don't waste rounds on armour; the tank's coax does the shooting.
+        assert_eq!(
+            s.units()[tank as usize].hp,
+            s.types()[s.units()[tank as usize].ty].hp
+        );
+        assert!(
+            s.stats().kills > 0,
+            "the tank's coax should hit someone: {:?}",
+            s.stats()
+        );
+    }
+
+    #[test]
+    fn tank_duel_uses_armour() {
+        let mut s = flat_sim(real_catalogue());
+        // Head-on at 2 km: 120 mm M829A4 (~780 mm at 2 km) beats the T-90M's 750 mm front,
+        // 125 mm 3BM60 (~740 mm) doesn't beat the M1A2's 800 mm front.
+        let abrams = s
+            .spawn("m1a2_sepv3", 0, -1000.0, 0.0, -std::f32::consts::FRAC_PI_2)
+            .unwrap();
+        let t90 = s
+            .spawn("t_90m", 1, 1000.0, 0.0, std::f32::consts::FRAC_PI_2)
+            .unwrap();
+        for _ in 0..(120.0 / 0.05) as usize {
+            s.step();
+        }
+        let st = s.stats();
+        assert!(st.shots >= 4, "{st:?}");
+        assert!(
+            !s.units()[t90 as usize].alive,
+            "T-90M should be knocked out: {st:?}"
+        );
+        assert!(
+            s.units()[abrams as usize].alive,
+            "M1A2 front should hold: {st:?}"
+        );
+        assert!(st.non_penetrations > 0 || st.penetrations > 0, "{st:?}");
+    }
+
+    #[test]
+    fn obb_faces() {
+        let c = [0.0, 1.0, 0.0];
+        let half = [1.5, 1.0, 3.5];
+        // Facing north (yaw 0 => forward -Z): a round from the north hits the front.
+        let (_, (face, n)) =
+            segment_obb([0.0, 1.0, -50.0], [0.0, 1.0, 50.0], c, half, 0.0).unwrap();
+        assert_eq!(face, 0);
+        assert!((n[2] + 1.0).abs() < 1e-5, "{n:?}");
+        // From the east: side.
+        assert_eq!(
+            segment_obb([50.0, 1.0, 0.0], [-50.0, 1.0, 0.0], c, half, 0.0)
+                .unwrap()
+                .1
+                .0,
+            1
+        );
+        // From the south: rear.
+        assert_eq!(
+            segment_obb([0.0, 1.0, 50.0], [0.0, 1.0, -50.0], c, half, 0.0)
+                .unwrap()
+                .1
+                .0,
+            2
+        );
+        // Turned to face east (yaw -90°): a round from the east now hits the front.
+        let (_, (face, _)) = segment_obb(
+            [50.0, 1.0, 0.0],
+            [-50.0, 1.0, 0.0],
+            c,
+            half,
+            -std::f32::consts::FRAC_PI_2,
+        )
+        .unwrap();
+        assert_eq!(face, 0);
+        // Misses pass by.
+        assert!(segment_obb([0.0, 10.0, -50.0], [0.0, 10.0, 50.0], c, half, 0.0).is_none());
+    }
+
+    #[test]
+    fn orbat_spawns_its_units() {
+        let mut s = flat_sim(real_catalogue());
+        let ids = s.spawn_orbat("us_rifle_platoon", 0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(ids.len(), 36);
+        assert!(s.spawn_orbat("nope", 0, 0.0, 0.0, 0.0).is_err());
     }
 }

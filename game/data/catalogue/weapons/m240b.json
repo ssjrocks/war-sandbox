@@ -1,0 +1,19 @@
+{
+  "id": "m240b",
+  "name": "M240B machine gun",
+  "class": "machine_gun",
+  "ammo": [
+    "m80"
+  ],
+  "rof_rpm": 100,
+  "burst": 6,
+  "cyclic_rpm": 650,
+  "magazine": 100,
+  "reload_s": 8,
+  "dispersion_mrad": 3.0,
+  "max_range_m": 1100,
+  "sources": [
+    "https://en.wikipedia.org/wiki/M240_machine_gun",
+    "100 rpm is the sustained rate"
+  ]
+}

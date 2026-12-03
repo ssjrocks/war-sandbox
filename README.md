@@ -4,11 +4,12 @@ An open-source military sandbox: spawn real-world soldiers, vehicles, aircraft a
 real-world maps, then let battles play out. Script every unit's moves, give teams rules of
 engagement and let them fight on their own, or mix the two. Watch from any camera, tweak, replay.
 
-**Status: Phase 0 (foundation) done; Phase 1 (first fight) next.** Not a game yet: the current build
-is a demo you watch, with no controls. See the [build plan](docs/BUILD_PLAN.md) for the roadmap,
-[status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
+**Status: Phase 1 (first fight) done in v0.1.0; Phase 2 (real combat model) next.** A first playable
+sandbox: a NATO and a Russian platoon with two tanks each fight on their own on real terrain, and you can
+add units, give orders, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
+roadmap, [status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
 
-![A stand-in tank on a real 4 x 4 km piece of the Suwałki Gap, with two lines of riflemen fighting beyond it](docs/images/v0.0.2_tank_on_suwalki.png)
+![Two infantry lines trading fire across a real slope near Sejny, with map markers for every unit](docs/images/v0.1.0_battle.png)
 
 - Engine: [Godot 4.7](https://godotengine.org) (MIT)
 - Simulation and native code: Rust, via [godot-rust](https://godot-rust.github.io) (MPL-2.0)
@@ -73,6 +74,37 @@ Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 ## Release notes
 
 Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.1.0 (2026-12-03): first fight
+
+![A US rifle platoon and a Russian motor rifle platoon exchanging fire near Sejny; blue and red markers show every unit](docs/images/v0.1.0_battle.png)
+
+- **A battle that runs itself.** The game starts with a US rifle platoon and two M1A2 SEPv3 Abrams against a
+  Russian motor rifle platoon (dismounted) and two T-90M on an open slope west of Sejny. Machine guns open at
+  once, the rifles join within seconds, soldiers drop prone and the firefight lasts a few minutes; the tanks
+  fight it out on armour, range and angle.
+- **Real units from a catalogue.** Units, weapons, ammunition and formations are JSON files with sources
+  (`game/data/catalogue/`): muzzle velocity, drag, rate of fire, magazines, armour by facing, penetration
+  falling off with range. Bullets and shells fly with gravity and drag; hits on tanks compare penetration
+  with the armour of the face that was hit.
+- **Controls.** Pick a unit or formation in the palette (Blue or Red side) and click the map to place it.
+  Left click or drag to select, right click to move (the group keeps its shape), H to hold, G to advance.
+  Space pauses; 1–4 run time at 0.25×, 1×, 2× and 4×. Camera: WASD, Q/E, R/F, mouse wheel, middle drag.
+
+  ![US riflemen lying prone, rifles toward the enemy](docs/images/v0.1.0_soldiers_prone.png)
+- **Soldiers** are animated: they walk, lie down to fight, and fall when hit. Russian casualties and a
+  burning T-90M after the first minute:
+
+  ![Russian riflemen prone in olive, one lying dead, a T-90M wreck burning on the skyline](docs/images/v0.1.0_casualty_and_wreck.png)
+- **Map markers** keep every unit visible from afar (dots for soldiers, diamonds for vehicles; selected units
+  get a ring):
+
+  ![The whole battle from above: a blue line and a red line 500 m apart, tanks behind each](docs/images/v0.1.0_overview.png)
+- **Sound** (synthesised stand-ins): gunshots, tank guns, hits on armour and explosions, heard after the time sound takes to travel
+  (343 m/s) and muffled with distance.
+- Known limits: stand-in art (box tanks, soldiers without uniforms or gear), synthesised sounds, simple
+  orders and AI (no cover seeking, suppression or morale yet), no trees drawn (forests are bumps in the
+  elevation data). Phase 2 brings the real combat model.
 
 ### v0.0.3 (2026-12-03): click to update
 

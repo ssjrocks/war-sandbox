@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ammo",
+  "description": "A round of ammunition.",
+  "type": "object",
+  "properties": {
+    "calibre_mm": {
+      "type": "number",
+      "format": "float"
+    },
+    "damage": {
+      "description": "Damage to an unarmoured target, or to a vehicle when it penetrates (vehicle hit points).",
+      "type": "number",
+      "format": "float"
+    },
+    "drag_k": {
+      "description": "Drag constant k in a = -k |v| v, per metre. 5.56 mm ball ≈ 0.0015; APFSDS ≈ 0.00004.",
+      "type": "number",
+      "format": "float"
+    },
+    "id": {
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/AmmoKind"
+    },
+    "muzzle_velocity_mps": {
+      "type": "number",
+      "format": "float"
+    },
+    "name": {
+      "type": "string"
+    },
+    "penetration_loss_per_km": {
+      "description": "Fraction of penetration lost per km of flight.",
+      "type": "number",
+      "format": "float",
+      "default": 0.0
+    },
+    "penetration_mm": {
+      "description": "Penetration in mm of rolled homogeneous armour at the muzzle; 0 = can't hurt armour.",
+      "type": "number",
+      "format": "float",
+      "default": 0.0
+    },
+    "sources": {
+      "description": "Public references for the numbers.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "kind",
+    "calibre_mm",
+    "muzzle_velocity_mps",
+    "drag_k",
+    "damage",
+    "sources"
+  ],
+  "$defs": {
+    "AmmoKind": {
+      "oneOf": [
+        {
+          "description": "Small-arms ball / full metal jacket.",
+          "type": "string",
+          "const": "ball"
+        },
+        {
+          "description": "Armour-piercing fin-stabilised discarding sabot (kinetic energy penetrator).",
+          "type": "string",
+          "const": "apfsds"
+        },
+        {
+          "description": "High-explosive anti-tank (shaped charge).",
+          "type": "string",
+          "const": "heat"
+        },
+        {
+          "description": "High-explosive fragmentation.",
+          "type": "string",
+          "const": "he_frag"
+        }
+      ]
+    }
+  }
+}

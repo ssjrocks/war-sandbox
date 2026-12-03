@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+class_name BattleMap
+extends Node3D
+## A real-world map made by mapforge: its heights (handed to the simulation) and its Terrain3D
+## regions (for drawing), textured by slope.
+
+const MAPS := "res://assets/maps/"
+const TEXTURES := "res://assets/textures/terrain/"
+const CREDITS := "Map: around Sejny, Poland. Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA. Textures: ambientCG (CC0)."
+
+var meta: Dictionary
+var heights: PackedFloat32Array
+var terrain: Terrain3D
+
+
+## {"meta": Dictionary, "heights": PackedFloat32Array}, or {} if the map is missing or incomplete.
+static func load_data(map_name: String) -> Dictionary:
+	var dir := MAPS + map_name
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir + "/meta.json"))
+	if not parsed is Dictionary:
+		return {}
+	var h := FileAccess.get_file_as_bytes(dir + "/heights.f32").to_float32_array()
+	if h.size() != int(parsed["width"]) * int(parsed["depth"]):
+		return {}
+	return {"meta": parsed, "heights": h}
+
+
+func build(map_name: String, data: Dictionary) -> void:
+	meta = data["meta"]
+	heights = data["heights"]
+	terrain = Terrain3D.new()
+	terrain.vertex_spacing = float(meta["cell_m"])
+	var assets := Terrain3DAssets.new()
+	var defs := [
+		{"name": "ground037", "tint": Color(0.62, 0.74, 0.5), "uv": 0.05},
+		{"name": "rock023", "tint": Color(1, 1, 1), "uv": 0.04},
+	]
+	for i in defs.size():
+		var t := Terrain3DTextureAsset.new()
+		t.name = defs[i]["name"]
+		t.albedo_color = defs[i]["tint"]
+		t.albedo_texture = load(TEXTURES + t.name + "_alb_ht.png")
+		t.normal_texture = load(TEXTURES + t.name + "_nrm_rgh.png")
+		t.uv_scale = defs[i]["uv"]
+		t.detiling_rotation = 0.16
+		assets.set_texture_asset(i, t)
+	terrain.assets = assets
+	var mat := Terrain3DMaterial.new()
+	mat.auto_shader_enabled = true
+	terrain.material = mat
+	terrain.data_directory = MAPS + map_name + "/terrain"
+	add_child(terrain)
+	# Terrain3D's auto-shader: base texture on slopes, overlay on flat ground.
+	mat.set_shader_param("auto_slope", 0.45)
+	mat.set_shader_param("auto_height_reduction", 0.05)
+	mat.set_shader_param("auto_base_texture", 1)
+	mat.set_shader_param("auto_overlay_texture", 0)
+
+
+## World-space rectangle the map covers (x, z).
+func bounds() -> Rect2:
+	var size := float(meta["size_m"])
+	return Rect2(float(meta["origin_x"]), float(meta["origin_z"]), size, size)

@@ -1,0 +1,19 @@
+{
+  "id": "m256",
+  "name": "M256 120 mm smoothbore gun",
+  "class": "tank_gun",
+  "ammo": [
+    "m829a4"
+  ],
+  "rof_rpm": 8,
+  "burst": 1,
+  "cyclic_rpm": 10,
+  "magazine": 1,
+  "reload_s": 6,
+  "dispersion_mrad": 0.15,
+  "max_range_m": 3000,
+  "sources": [
+    "https://en.wikipedia.org/wiki/M256_cannon",
+    "manual loader"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "us_tank_section",
+  "name": "US tank section",
+  "faction": "nato",
+  "units": [
+    {
+      "unit": "m1a2_sepv3",
+      "count": 2
+    }
+  ],
+  "frontage_m": 150
+}

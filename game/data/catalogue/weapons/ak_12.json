@@ -1,0 +1,19 @@
+{
+  "id": "ak_12",
+  "name": "AK-12",
+  "class": "rifle",
+  "ammo": [
+    "7n10"
+  ],
+  "rof_rpm": 40,
+  "burst": 1,
+  "cyclic_rpm": 700,
+  "magazine": 30,
+  "reload_s": 3,
+  "dispersion_mrad": 2.0,
+  "max_range_m": 500,
+  "sources": [
+    "https://en.wikipedia.org/wiki/AK-12",
+    "aimed rate, not cyclic"
+  ]
+}

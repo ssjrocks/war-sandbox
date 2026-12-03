@@ -145,6 +145,12 @@ jobs:
           echo "$out"
           grep -q "SMOKE OK" <<<"$out"
 
+      - name: UI test (Linux export)
+        run: |
+          out=$(build/linux/war-sandbox.x86_64 --headless --quit-after 9000 -- --ui-test --empty --no-reports 2>&1)
+          echo "$out" | grep -E "UI |ERROR" || true
+          grep -q "UI TEST OK" <<<"$out"
+
       - name: Package (and sign for the in-game updater)
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
