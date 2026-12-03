@@ -65,6 +65,8 @@ Findings:
   Godot's own cleanup, then abort, exit 134. It happens with or without our extension and Terrain3D,
   and with a clean config dir; CI (Ubuntu 24.04) didn't hit it. The import has finished by then, and a
   second run exits 0, so `tools/godot_import.sh` runs it twice and uses the second result.
+  If a GDExtension in the project fails to load (e.g. the debug library wasn't built), *every*
+  import crashes on exit, so CI builds the Linux debug library for the editor import too.
 - **SceneTree scripts idle forever on a script error** (the error stops `_initialize` before
   `quit()`). Tool scripts start a watchdog timer that quits with an error.
 

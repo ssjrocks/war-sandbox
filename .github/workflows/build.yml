@@ -64,8 +64,10 @@ jobs:
         working-directory: native
         run: cargo test -p warsim
 
-      - name: Build native extension (release, Linux + Windows)
-        run: tools/build_native.sh release all
+      - name: Build native extension (release for Linux + Windows; debug for the editor import)
+        run: |
+          tools/build_native.sh release all
+          tools/build_native.sh debug linux
 
       - uses: actions/cache@v4
         with:
