@@ -15,14 +15,13 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 6. Spike B: real elevation in Terrain3D | Done for elevation; vegetation/land cover deferred to Phase 4 |
 | 7. Spike C: scale | Done |
 | 8. Spike D: model + soldier import path | Done (stand-in vehicle + validator + turret rig; MPFB soldier with retargeted CC0 animation and head IK) |
-| 9. Add-ons: update check, error reports | Done (crash dump format checked on a real crash); Windows not tried; app-reports PR #1 (Godot client) waits for merge |
+| 9. Add-ons: update check, error reports | Done (crash dump format checked on a real crash); Windows not tried; app-reports PR #1 (Godot client) merged |
 | 10. Tag v0.0.1 | Done 2026-12-03: https://github.com/ssjrocks/war-sandbox/releases/tag/v0.0.1 |
-| 11. v0.0.2: the plan's "done when" (tank on real terrain in the release; v0.0.1 sees a newer release) | In progress |
+| 11. v0.0.2: the plan's "done when" (tank on real terrain in the release; v0.0.1 sees a newer release) | Done 2026-12-03: https://github.com/ssjrocks/war-sandbox/releases/tag/v0.0.2; downloaded v0.0.1 showed the update dialog for 0.0.2 |
 
 **Open from Phase 0** (none block Phase 1):
 - A real crash (the 3D Tiles plugin's segfault) proved Godot writes its crash dump into `godot.log`; the client's
   frame parser was fixed for that format. Not tried: a crash report on Windows.
-- app-reports PR #1 (Godot client) to merge: https://github.com/ssjrocks/app-reports/pull/1
 
 **Next: Phase 1, first fight** (see BUILD_PLAN.md §8). Releases follow [RELEASING.md](RELEASING.md).
 
