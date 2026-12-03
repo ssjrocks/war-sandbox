@@ -509,23 +509,49 @@ impl WarSim {
         PackedFloat32Array::from(out.as_slice())
     }
 
+    /// Soldiers (alive or dead, not vehicles) within `radius` of `pos`, nearest first, at most `max`.
+    #[func]
+    fn soldiers_near(&self, pos: Vector3, max: i64, radius: f32) -> PackedInt32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedInt32Array::new();
+        };
+        let r2 = radius * radius;
+        let mut near: Vec<(f32, i32)> = sim
+            .units()
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| !sim.types()[u.ty].vehicle)
+            .map(|(i, u)| {
+                let d = [u.pos[0] - pos.x, u.pos[1] - pos.y, u.pos[2] - pos.z];
+                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], i as i32)
+            })
+            .filter(|(d2, _)| *d2 <= r2)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(max.max(0) as usize);
+        near.into_iter().map(|(_, i)| i).collect()
+    }
+
     /// MultiMesh buffer (transform + colour, 16 floats each) for soldiers only, for a mesh whose
     /// long axis is Y: standing soldiers upright with their centre `height_offset` above the
-    /// ground, prone ones lying along their heading `prone_offset` above it. Vehicles and the dead
-    /// are shrunk to nothing.
+    /// ground, prone ones lying along their heading `prone_offset` above it. Vehicles, the dead
+    /// and units marked 1 in `hidden` (drawn some other way) are shrunk to nothing.
     #[func]
     fn unit_multimesh_buffer(
         &self,
         height_offset: f32,
         prone_offset: f32,
         alpha: f32,
+        hidden: PackedByteArray,
     ) -> PackedFloat32Array {
         let Some(sim) = self.sim.as_ref() else {
             return PackedFloat32Array::new();
         };
+        let hidden = hidden.as_slice();
         let mut buf = Vec::with_capacity(sim.unit_count() * 16);
         for (i, u) in sim.units().iter().enumerate() {
-            let show = u.alive && !sim.types()[u.ty].vehicle;
+            let show =
+                u.alive && !sim.types()[u.ty].vehicle && hidden.get(i).is_none_or(|h| *h == 0);
             let s = if show { 1.0 } else { 0.0 };
             let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
             let c = TEAM_COLOURS[(u.team as usize).min(1)];

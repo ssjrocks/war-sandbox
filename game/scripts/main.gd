@@ -12,6 +12,7 @@ extends Node3D
 ##   --screenshot=PATH    with --bench: save a PNG of the last frame
 ##   --view=NAME          with --bench: camera preset (overview, tanks, infantry)
 ##   --speed=X            start at this time scale
+##   --warmup=S           run the battle S seconds before the first frame (for screenshots)
 ##   --ui-test            drive the controls with input events and check the results (tests/ui_test.gd)
 
 const DEFAULT_MAP := "suwalki_4km"
@@ -61,6 +62,9 @@ func _ready() -> void:
 	sim = _new_sim(data)
 	if not opts.has("empty"):
 		DemoBattle.spawn(sim)
+	if opts.has("warmup"):
+		sim.step(int(float(opts["warmup"]) / tick_s))
+		sim.take_events()
 
 	_build_environment()
 	map = BattleMap.new()
@@ -80,6 +84,7 @@ func _ready() -> void:
 	cam.height_at = h
 	cam.bounds = map.bounds()
 	add_child(cam)
+	views.camera = cam
 	_camera_view("start")
 	ui = SandboxUi.new()
 	add_child(ui)
@@ -220,6 +225,10 @@ func _camera_view(name: String) -> void:
 			cam.look_from(c + Vector3(-DemoBattle.INFANTRY_X + 15.0, 0, 30.0), deg_to_rad(-70.0), deg_to_rad(12.0), 45.0)
 		"enemy":
 			cam.look_from(c + Vector3(DemoBattle.INFANTRY_X, 0, 0), deg_to_rad(-90.0), deg_to_rad(20.0), 160.0)
+		"soldiers":
+			cam.look_from(c + Vector3(-DemoBattle.INFANTRY_X + 2.0, 0, 8.0), deg_to_rad(65.0), deg_to_rad(16.0), 14.0)
+		"enemy_close":
+			cam.look_from(c + Vector3(DemoBattle.INFANTRY_X - 2.0, 0, 8.0), deg_to_rad(-65.0), deg_to_rad(18.0), 16.0)
 		"tanks":
 			cam.look_from(c + Vector3(-DemoBattle.TANK_X, 0, DemoBattle.TANK_Z - 40.0), deg_to_rad(-120.0), deg_to_rad(14.0), 38.0)
 		_:

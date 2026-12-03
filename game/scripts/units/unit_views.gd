@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 class_name UnitViews
 extends Node3D
-## Draws the simulation's units. Soldiers: coloured capsules in one MultiMesh (animated soldiers
-## come later). Vehicles: their model (by the catalogue's model id), sitting on the slope, turret
-## and gun aimed where the simulation aims, a team marker above, blackened when destroyed.
-## Map markers (dots for soldiers, diamonds for vehicles) keep every unit visible from afar.
+## Draws the simulation's units. Soldiers: animated bodies (SoldierRig) for the ones nearest the
+## camera, coloured capsules in one MultiMesh for the rest. Vehicles: their model (by the
+## catalogue's model id), sitting on the slope, turret and gun aimed where the simulation aims, a
+## team marker above, blackened when destroyed. Map markers (dots for soldiers, diamonds for
+## vehicles) keep every unit visible from afar.
 
 const SOLDIER_HEIGHT := 1.8
 const PRONE_HEIGHT := 0.3  ## capsule radius: lying on the ground
 const MODELS := "res://assets/models/standins/%s.glb"
 const TEAM_COLOURS := [Color(0.25, 0.45, 0.95), Color(0.9, 0.25, 0.2)]
 const MARKER_SHADER := preload("res://scripts/units/unit_marker.gdshader")
+const MAX_RIGS := 250  ## animated soldiers at once
+const RIG_RADIUS := 600.0  ## metres from the camera; beyond, soldiers are a few pixels tall
+const RIG_REFRESH_MS := 200
 
 var sim: Object
 var height_at: Callable
@@ -22,6 +26,11 @@ var _known_units := 0
 var _wreck_material: StandardMaterial3D
 var _soldier_marks: MultiMesh
 var _vehicle_marks: MultiMesh
+var camera: Camera3D  ## set by the owner; animated soldiers are picked around it
+var _rigs: Array[SoldierRig] = []  ## pool, assigned or free
+var _rig_of := {}  ## unit index -> SoldierRig
+var _hidden := PackedByteArray()  ## 1 = drawn by a rig, not a capsule
+var _next_refresh := 0
 
 
 func setup(p_sim: Object, p_height_at: Callable) -> void:
@@ -100,11 +109,16 @@ func is_vehicle_type(type_index: int) -> bool:
 
 func sync(alpha: float) -> void:
 	var n: int = sim.unit_count()
+	_hidden.resize(n)
+	if camera != null and Time.get_ticks_msec() >= _next_refresh:
+		_next_refresh = Time.get_ticks_msec() + RIG_REFRESH_MS
+		_assign_rigs()
+	_update_rigs(alpha)
 	soldiers.instance_count = n
 	_soldier_marks.instance_count = n
 	_vehicle_marks.instance_count = n
 	if n > 0:
-		soldiers.buffer = sim.unit_multimesh_buffer(SOLDIER_HEIGHT * 0.5, PRONE_HEIGHT, alpha)
+		soldiers.buffer = sim.unit_multimesh_buffer(SOLDIER_HEIGHT * 0.5, PRONE_HEIGHT, alpha, _hidden)
 		_soldier_marks.buffer = sim.unit_marker_buffer(false, 1.0, alpha)
 		_vehicle_marks.buffer = sim.unit_marker_buffer(true, 2.0, alpha)
 	if n != _known_units:
@@ -134,6 +148,62 @@ func sync(alpha: float) -> void:
 			continue
 		if aims[i] != Vector3.INF and v["rig"] != null:
 			(v["rig"] as TurretRig).aim_at(aims[i])
+
+
+## Gives rigs to the soldiers nearest the camera, taking them from ones that dropped out.
+func _assign_rigs() -> void:
+	var want: PackedInt32Array = sim.soldiers_near(camera.global_position, MAX_RIGS, RIG_RADIUS)
+	var keep := {}
+	for i in want:
+		keep[i] = true
+	for i in _rig_of.keys():
+		if not keep.has(i):
+			var r: SoldierRig = _rig_of[i]
+			r.unit = -1
+			r.visible = false
+			_rig_of.erase(i)
+			_hidden[i] = 0
+	var free: Array[SoldierRig] = []
+	for r in _rigs:
+		if r.unit < 0:
+			free.append(r)
+	var types: PackedInt32Array = sim.unit_types()
+	for i in want:
+		if _rig_of.has(i):
+			continue
+		var r: SoldierRig
+		if free.is_empty():
+			r = SoldierRig.new()
+			add_child(r)
+			_rigs.append(r)
+		else:
+			r = free.pop_back()
+		r.unit = i
+		r.state = ""
+		r.visible = true
+		r.set_faction(String(type_infos[types[i]]["faction"]))
+		_rig_of[i] = r
+		_hidden[i] = 1
+
+
+func _update_rigs(alpha: float) -> void:
+	if _rig_of.is_empty():
+		return
+	var pos: PackedVector3Array = sim.unit_positions_lerp(alpha)
+	var heads: PackedFloat32Array = sim.unit_headings()
+	var alive: PackedByteArray = sim.unit_alive()
+	var prone: PackedByteArray = sim.unit_prone()
+	var moving: PackedByteArray = sim.unit_moving()
+	for i in _rig_of:
+		var r: SoldierRig = _rig_of[i]
+		var snap := r.state == ""
+		var s := "dead" if alive[i] == 0 else ("prone" if prone[i] else ("walk" if moving[i] else "idle"))
+		r.set_state(s, snap)
+		r.position = pos[i]
+		if s == "prone" or s == "dead":
+			r.basis = _ground_basis(pos[i], heads[i] + PI)
+		else:
+			r.basis = SoldierRig.face_heading(heads[i])
 
 
 func _make_vehicle(i: int, type_index: int, team: int) -> Dictionary:

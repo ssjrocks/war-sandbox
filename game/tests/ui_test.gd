@@ -3,7 +3,9 @@ class_name UiTest
 extends RefCounted
 ## Drives the sandbox through real input events, as a player would: time controls, placing a
 ## formation from the palette, selecting by click and box, move / hold / advance orders.
-## Run: godot --path game -- --ui-test --no-reports   (prints "UI TEST OK n" or "UI TEST FAILED")
+## Starts from an empty map and places its own units, so nothing else interferes.
+## Run: godot --headless --path game -- --ui-test --empty --no-reports
+## (prints "UI TEST OK n" or "UI TEST FAILED ...")
 
 var main: Node
 var failures := 0
@@ -81,6 +83,10 @@ func _run() -> void:
 	var ui: SandboxUi = main.ui
 	var cam: RtsCamera = main.cam
 	var c := DemoBattle.CENTRE
+	if sim.unit_count() != 0:
+		_check(false, "start with --empty (found %d units)" % sim.unit_count())
+		_finish()
+		return
 
 	# Time controls.
 	await _key(KEY_SPACE)
@@ -96,17 +102,24 @@ func _run() -> void:
 	await _key(KEY_SPACE)
 	_check(main.paused, "paused for the rest of the test")
 
-	# Look down on empty ground south of the battle, away from the palette.
+	# Look down on open ground, away from the palette.
 	var spot := c + Vector3(-150, 0, 350)
 	cam.look_from(spot, 0.0, deg_to_rad(60.0), 260.0)
 	await _frames(3)
 	var size: Vector2 = main.get_viewport().get_visible_rect().size
 
+	# Red side: one enemy rifleman 130 m east of where the tanks will go (small arms can't hurt them).
+	ui._team_buttons[1].pressed.emit()
+	_check(ui.team == 1, "Red side button selects red")
+	ui._list.item_clicked.emit(_palette_index(ui, "ru_rifleman"), Vector2.ZERO, MOUSE_BUTTON_LEFT)
+	await _frames(2)
+	await _click(_screen(spot.x + 130.0, spot.z + 40.0))
+	_check(sim.unit_count() == 1 and sim.unit_teams()[0] == 1, "click places a red rifleman")
+	ui._team_buttons[0].pressed.emit()
+	_check(ui.team == 0, "Blue side button selects blue")
+
 	# Palette: pick the US tank section, place it with a click.
-	var idx := -1
-	for k in ui._list.item_count:
-		if (ui._list.get_item_metadata(k) as Dictionary)["id"] == "us_tank_section":
-			idx = k
+	var idx := _palette_index(ui, "us_tank_section")
 	_check(idx >= 0, "palette lists us_tank_section")
 	ui._list.item_clicked.emit(idx, Vector2.ZERO, MOUSE_BUTTON_LEFT)
 	await _frames(2)
@@ -149,11 +162,12 @@ func _run() -> void:
 	sim.step(100)
 	var p1: PackedVector3Array = sim.unit_positions()
 	_check(p0[tanks[0]].distance_to(p1[tanks[0]]) < 0.5, "H holds")
+	# An enemy beyond the tanks' weapon range, so G has to drive toward it.
+	sim.spawn_unit("ru_rifleman", 1, p1[tanks[0]] + Vector3(1500, 0, 0), PI / 2.0)
 	await _key(KEY_G)
 	sim.step(400)
 	var p2: PackedVector3Array = sim.unit_positions()
-	var fired: bool = sim.unit_aims(0)[tanks[0]] != Vector3.INF or sim.unit_aims(1)[tanks[0]] != Vector3.INF
-	_check(p1[tanks[0]].distance_to(p2[tanks[0]]) > 20.0 or fired, "G advances (or engages at once)")
+	_check(p1[tanks[0]].distance_to(p2[tanks[0]]) > 20.0, "G advances (%.0f m)" % p1[tanks[0]].distance_to(p2[tanks[0]]))
 
 	# Placing can be cancelled; Tab hides the panel.
 	ui._list.item_clicked.emit(0, Vector2.ZERO, MOUSE_BUTTON_LEFT)
@@ -163,5 +177,16 @@ func _run() -> void:
 	await _key(KEY_TAB)
 	_check(not ui._panel.visible, "Tab hides the panel")
 
+	_finish()
+
+
+func _palette_index(ui: SandboxUi, id: String) -> int:
+	for k in ui._list.item_count:
+		if (ui._list.get_item_metadata(k) as Dictionary)["id"] == id:
+			return k
+	return -1
+
+
+func _finish() -> void:
 	print("UI TEST OK %d" % count if failures == 0 else "UI TEST FAILED %d of %d" % [failures, count])
 	main.get_tree().quit(0 if failures == 0 else 1)
