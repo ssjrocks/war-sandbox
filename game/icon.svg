@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- SPDX-License-Identifier: CC0-1.0 -->
+  <!-- NATO-style friendly mechanised infantry symbol over terrain contours. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#55653b"/>
+      <stop offset="1" stop-color="#2a331e"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="url(#bg)"/>
+  <path d="M8 190 C62 162 104 206 156 180 S224 152 248 168" fill="none" stroke="#7a8b5c" stroke-width="5" opacity="0.75"/>
+  <path d="M8 216 C70 192 116 232 168 208 S226 186 248 196" fill="none" stroke="#7a8b5c" stroke-width="5" opacity="0.5"/>
+  <rect x="50" y="50" width="156" height="110" rx="6" fill="#efeadb"/>
+  <rect x="58" y="58" width="140" height="94" fill="#86d3f2" stroke="#141414" stroke-width="8"/>
+  <path d="M62 62 L194 148 M194 62 L62 148" stroke="#141414" stroke-width="8" stroke-linecap="round"/>
+  <ellipse cx="128" cy="105" rx="40" ry="20" fill="none" stroke="#141414" stroke-width="8"/>
+</svg>
