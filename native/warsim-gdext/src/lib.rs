@@ -198,6 +198,24 @@ impl WarSim {
         PackedFloat32Array::from(buf.as_slice())
     }
 
+    /// Team of each unit (0 or 1), in spawn order.
+    #[func]
+    fn unit_teams(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        PackedByteArray::from(sim.teams())
+    }
+
+    /// 1 for each living unit, 0 for each dead one, in spawn order.
+    #[func]
+    fn unit_alive(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.alive().iter().map(|&a| a as u8).collect()
+    }
+
     #[func]
     fn alive_count(&self, team: i64) -> i64 {
         self.sim

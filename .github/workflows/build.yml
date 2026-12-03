@@ -23,8 +23,16 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+
+      # LFS files come from a cache keyed on their IDs, so CI doesn't eat the account's LFS bandwidth.
+      - name: List LFS objects
+        run: git lfs ls-files --long | cut -d' ' -f1 | sort > .lfs-ids
+      - uses: actions/cache@v4
         with:
-          lfs: true
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-ids') }}
+      - name: Fetch LFS objects
+        run: git lfs pull
 
       - name: Version
         id: version
@@ -33,10 +41,14 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             tag=${GITHUB_REF#refs/tags/v}
             [[ "$tag" == "$base" ]] || { echo "::error::tag v$tag doesn't match project version $base"; exit 1; }
+            python3 tools/check_release_docs.py "$base"
             echo "version=$base" >> "$GITHUB_OUTPUT"
           else
             echo "version=$base-dev.${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Asset licence manifest
+        run: python3 tools/check_manifest.py
 
       - name: Install MinGW
         run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64-posix
@@ -165,6 +177,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4  # README.md for the release text (no LFS needed)
       - uses: actions/download-artifact@v4
         with:
           name: release
@@ -173,5 +186,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 tools/check_release_docs.py "${{ needs.build.outputs.version }}" --notes notes.md
           gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
-            --title "War Sandbox ${{ needs.build.outputs.version }}" --generate-notes
+            --title "War Sandbox ${{ needs.build.outputs.version }}" --notes-file notes.md --generate-notes
