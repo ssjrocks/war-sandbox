@@ -4,6 +4,7 @@
 
 use godot::prelude::*;
 use warsim::catalogue::{Source, UnitClass};
+use warsim::scenario::Scenario;
 use warsim::{Catalogue, Event, Heightfield, ImpactKind, Order, Sim, SimConfig};
 
 struct WarsimExtension;
@@ -395,6 +396,19 @@ impl WarSim {
         d.set("model", t.model.as_str());
         d.set("eye_height", t.eye_height);
         d
+    }
+
+    /// Spawns a scenario's forces (scenario JSON text, see game/data/scenarios) into the world
+    /// and gives their orders. Returns the problems found (empty when it worked).
+    #[func]
+    fn spawn_scenario(&mut self, json: GString) -> PackedStringArray {
+        let Some(sim) = self.sim.as_mut() else {
+            return PackedStringArray::from(&[GString::from("no world: call create_world first")]);
+        };
+        match Scenario::from_json(&json.to_string()).and_then(|s| s.apply(sim)) {
+            Ok(_) => PackedStringArray::new(),
+            Err(e) => PackedStringArray::from(&[GString::from(e.as_str())]),
+        }
     }
 
     /// Catalogue units for menus: [{id, name, faction, class}], sorted by id.

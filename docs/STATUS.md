@@ -8,8 +8,8 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | Phase 2 step | State |
 |---|---|
 | 1. Ballistics: G1/G7 drag, aim tables, tracer belts | Done (`native/warsim/src/ballistics.rs`) |
-| 2. Scenario format and headless battle runner, regression scenarios in CI | Next |
-| 3. Infantry: groups, suppression, morale, wounds, stances, cover | |
+| 2. Scenario format and headless battle runner, regression scenarios in CI | Done: `game/data/scenarios/`, `cargo run -p warsim --bin battle`; the game's demo is a scenario file |
+| 3. Infantry: groups, suppression, morale, wounds, stances, cover | Next |
 | 4. Sensors: detection, contact sharing, smoke, night/thermal, fog-of-war view | |
 | 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | |
 | 6. ROE with inheritance (team, group, unit) and its panel | |
@@ -37,6 +37,13 @@ Phase 0 (foundation, v0.0.1 to v0.0.3) is done: see the release notes in README.
 - The map's elevation is a surface model: forest canopy is part of the ground (sim and render).
 
 **Next: Phase 2, real combat model** (see BUILD_PLAN.md). Releases follow [RELEASING.md](RELEASING.md).
+
+## Battle statistics
+
+`cargo run --release -p warsim --bin battle -- --runs 20 --check ../game/data/scenarios/regression/*.json
+../game/data/scenarios/demo_sejny.json` (from `native/`) plays each scenario 20 times and checks its `expect`
+ranges; CI runs exactly this. Add `--json out.json` for per-run numbers. When a model change moves a
+statistic on purpose, update the scenario's range in the same commit and say why.
 
 ## Screenshots and visual checks
 

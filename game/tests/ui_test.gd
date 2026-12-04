@@ -82,7 +82,7 @@ func _run() -> void:
 	var cmd: Commander = main.cmd
 	var ui: SandboxUi = main.ui
 	var cam: RtsCamera = main.cam
-	var c := DemoBattle.CENTRE
+	var c := DemoBattle.centre()
 	if sim.unit_count() != 0:
 		_check(false, "start with --empty (found %d units)" % sim.unit_count())
 		_finish()

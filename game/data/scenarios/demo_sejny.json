@@ -53,5 +53,20 @@
       "order": "advance"
     }
   ],
-  "expect": []
+  "expect": [
+    {
+      "metric": "red_losses",
+      "min": 20
+    },
+    {
+      "metric": "blue_losses",
+      "min": 1,
+      "max": 20
+    },
+    {
+      "metric": "duration",
+      "min": 120,
+      "max": 500
+    }
+  ]
 }

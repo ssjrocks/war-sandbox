@@ -2,6 +2,22 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 2, scenarios and the headless battle runner
+
+- **Scenario files** (`game/data/scenarios/*.json`, schema `game/data/schemas/scenario.schema.json`): map (a
+  mapforge map by name, or flat ground for tests), centre, duration, forces (an ORBAT or one unit, team,
+  position in map metres, compass facing, order hold/advance/move_to) and optional `expect` ranges. The game's
+  opening battle is `demo_sejny.json`; the binding spawns it with `spawn_scenario`. Lat/lon positions, weather
+  and triggers come with the scenario editor (Phase 3).
+- **Runner** (`native/warsim/src/bin/battle.rs`): plays a scenario N times with seeds S..S+N-1 on parallel
+  threads, stopping when a side has no one left or at `duration_s`; reports win shares, losses (and vehicle
+  losses) per side, duration, shots and hits; `--check` fails on any statistic outside its range. Pure Rust,
+  so CI runs it without Godot: 5 scenarios × 20 runs take about a second.
+- **Baselines** (2026-12-04, after the ballistics change): flat firefight at 450 m: US wins every run, losing
+  5-13, in 156-283 s; tank duel at 2 km: the Abrams wins every run; two T-90M vs a rifle platoon: no tank
+  losses (no anti-tank weapons yet), 13-23 US losses in 10 minutes; advance to contact over 1.2 km: both sides
+  lose 9-27; demo: US wins every run in 210-282 s, losing 4-13. Ranges in the files leave margin around these.
+
 ## 2026-12-03: Phase 2 step 1, ballistics
 
 - **Drag model.** Small-arms rounds use the standard G7 drag function with their published ballistic

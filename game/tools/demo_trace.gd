@@ -3,7 +3,7 @@ extends SceneTree
 ## Runs the demo battle headlessly and prints a timeline: shots, kills and who is still alive every
 ## few seconds, Used to tune the demo layout.
 ##   godot --headless --path game --script res://tools/demo_trace.gd -- [--seconds=180] [--every=10]
-##       [--infantry-x=M] [--tank-x=M] [--centre=X,Z]
+##       [--scenario=res://data/scenarios/NAME.json]
 
 
 func _init() -> void:
@@ -24,11 +24,7 @@ func _init() -> void:
 	var meta: Dictionary = data["meta"]
 	s.create_world(data["heights"], int(meta["width"]), int(meta["depth"]), float(meta["cell_m"]),
 		float(meta["origin_x"]), float(meta["origin_z"]), 1)
-	var centre := DemoBattle.CENTRE
-	if opts.has("centre"):
-		var c: PackedStringArray = String(opts["centre"]).split(",")
-		centre = Vector3(float(c[0]), 0, float(c[1]))
-	DemoBattle.spawn(s, float(opts.get("infantry-x", DemoBattle.INFANTRY_X)), float(opts.get("tank-x", DemoBattle.TANK_X)), centre)
+	DemoBattle.spawn(s, String(opts.get("scenario", DemoBattle.SCENARIO)))
 	var types: PackedInt32Array = s.unit_types()
 	var names := []
 	for i in s.type_count():
