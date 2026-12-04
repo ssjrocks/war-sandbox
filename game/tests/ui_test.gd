@@ -334,6 +334,51 @@ func _run() -> void:
 	await _shot("trigger_message")
 	_check(not ui._outcome.visible, "no result yet")
 
+	# Trigger editor: a time trigger, an area painted on the map, a named group's losses, delete.
+	ui.triggers_requested.emit()
+	await _frames(2)
+	var te: TriggerEditor = main.triggers
+	_check(te.visible and cmd.show_areas, "Triggers opens the editor and shows areas")
+	var n_trig: int = sim.trigger_list().size()
+	te._name.text = "H-hour"
+	te._cond.select(0)
+	te._cond_arg.text = "300"
+	te._act.select(1)
+	te._act_arg.text = "go"
+	te.add_from_form()
+	_check(sim.trigger_list().size() == n_trig + 1, "a time trigger is added (%s)" % te._error.text)
+	te._paint.pressed.emit()
+	await _drag(_screen(spot.x + 40.0, spot.z - 40.0), _screen(spot.x + 80.0, spot.z - 40.0))
+	_check(not te.area.is_empty() and absf(float(te.area["radius"]) - 40.0) < 6.0,
+		"press and drag paints a 40 m area (%s)" % te.area)
+	te._name.text = "Red at the bridge"
+	te._cond.select(2)
+	te._act.select(0)
+	te._act_arg.text = "Red is at the bridge"
+	te.add_from_form()
+	var areas: Array = sim.trigger_areas()
+	_check(areas.size() == 1 and int(areas[0]["team"]) == 1, "an area trigger for Red (%s)" % te._error.text)
+	await _shot("trigger_editor")
+	te._cond.select(4)
+	te._cond_arg.text = "nobody 50"
+	te._act.select(1)
+	te._act_arg.text = "x"
+	te.add_from_form()
+	_check(te._error.text.contains("no force named"), "unknown force names are refused (%s)" % te._error.text)
+	cmd._set_selection(PackedInt32Array([sim.unit_count() - 1]))
+	te._group_name.text = "lookouts"
+	te._name_button.pressed.emit()
+	_check(String(sim.unit_info(sim.unit_count() - 1)["group"]) == "lookouts", "the selected unit's group gets a name")
+	te._cond_arg.text = "lookouts 50"
+	te.add_from_form()
+	_check(te._error.text == "" and sim.trigger_list().size() == n_trig + 3, "a losses trigger on the named group (%s)" % te._error.text)
+	te._list.select(n_trig)
+	te.get_child(0).get_child(2).pressed.emit()  # "Delete selected trigger"
+	_check(sim.trigger_list().size() == n_trig + 2, "delete removes the selected trigger")
+	ui.triggers_requested.emit()
+	await _frames(2)
+	_check(not te.visible and not cmd.show_areas, "Triggers again closes it")
+
 	# Sounds: shots queue up and start once their sound reaches the camera (game time runs again).
 	# Its own firefight, so it doesn't depend on who is still alive from the checks above.
 	sim.spawn_unit("ru_rifleman", 1, spot + Vector3(80, 0, 40), PI / 2.0)

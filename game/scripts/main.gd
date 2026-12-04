@@ -32,6 +32,7 @@ var audio: BattleAudio
 var cam: RtsCamera
 var cmd: Commander
 var ui: SandboxUi
+var triggers: TriggerEditor
 var tracers: MultiMesh
 var opts := {}
 var catalogue_errors := PackedStringArray()
@@ -143,6 +144,14 @@ func _ready() -> void:
 	ui.speed_requested.connect(_set_speed)
 	cmd.placing_changed.connect(ui.set_hint)
 	cmd.selection_changed.connect(func(_n: int) -> void: _refresh_roe())
+	triggers = TriggerEditor.new()
+	ui.add_child(triggers)
+	triggers.setup(sim, cmd)
+	ui.triggers_requested.connect(func() -> void:
+		triggers.visible = not triggers.visible
+		cmd.show_areas = triggers.visible
+		if triggers.visible:
+			triggers.refresh())
 	ui.save_requested.connect(func(path: String) -> void:
 		var problem := save_scenario(path)
 		ui.show_message(("Saved " + path.get_file()) if problem == "" else ("Couldn't save: " + problem)))
@@ -230,7 +239,9 @@ func _process(delta: float) -> void:
 	if _inspect_in <= 0.0:
 		_inspect_in = 0.25
 		var sel: PackedInt32Array = cmd._alive_selected()
-		ui.show_inspector(sim.unit_info(sel[0]) if not sel.is_empty() else {})
+		# Hidden while the trigger editor takes the right side.
+		var show := not sel.is_empty() and not triggers.visible
+		ui.show_inspector(sim.unit_info(sel[0]) if show else {})
 	if ui._roe_panel.visible:
 		var ids: PackedInt32Array = cmd._alive_selected()
 		var doing := ""
@@ -307,6 +318,8 @@ func _scenario_events(events: PackedFloat32Array) -> void:
 			ui.add_timeline(float(info.get("fired_at", 0.0)), name if name != "" else msg)
 			if msg != "":
 				ui.show_message(msg)
+			if triggers != null and triggers.visible:
+				triggers.refresh()
 		i += 9
 	if not _outcome_shown:
 		var o: int = sim.outcome()

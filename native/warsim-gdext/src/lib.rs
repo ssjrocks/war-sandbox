@@ -968,6 +968,76 @@ impl WarSim {
         d
     }
 
+    /// Editor: adds a trigger given as JSON (as in a scenario's `triggers`); returns a problem or "".
+    #[func]
+    fn add_trigger(&mut self, json: GString) -> GString {
+        let Some(sim) = self.sim.as_mut() else {
+            return "no world".into();
+        };
+        match warsim::sim::Trigger::from_json(&json.to_string()).and_then(|t| sim.add_trigger(t)) {
+            Ok(()) => GString::new(),
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    #[func]
+    fn remove_trigger(&mut self, index: i64) {
+        if let Some(sim) = self.sim.as_mut() {
+            sim.remove_trigger(index.max(0) as usize);
+        }
+    }
+
+    /// The battle's triggers: [{name, text ("when → do"), fired}].
+    #[func]
+    fn trigger_list(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return out;
+        };
+        for t in sim.triggers() {
+            let mut d = VarDictionary::new();
+            d.set("name", t.trigger.name.as_str());
+            d.set("text", t.trigger.describe().as_str());
+            d.set("fired", t.fired_at.is_some());
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Areas the triggers watch, to draw: [{centre (Vector3 on the ground), radius, team, fired}].
+    #[func]
+    fn trigger_areas(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return out;
+        };
+        for t in sim.triggers() {
+            let mut areas = Vec::new();
+            t.trigger.when.areas(&mut areas);
+            for (c, r, side) in areas {
+                let mut d = VarDictionary::new();
+                d.set(
+                    "centre",
+                    Vector3::new(c[0], sim.terrain().height_at(c[0], c[1]), c[1]),
+                );
+                d.set("radius", r);
+                d.set("team", side.team() as i64);
+                d.set("fired", t.fired_at.is_some());
+                out.push(&d.to_variant());
+            }
+        }
+        out
+    }
+
+    /// Editor: names the group of unit `index` (scripts and triggers refer to forces by name).
+    #[func]
+    fn name_group_of(&mut self, index: i64, name: GString) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        if let Some(g) = sim.units().get(index.max(0) as usize).map(|u| u.group) {
+            sim.set_group_name(g, &name.to_string());
+        }
+    }
+
     /// Sets a scenario flag (triggers and scripts waiting on it react next tick).
     #[func]
     fn set_flag(&mut self, flag: GString) {

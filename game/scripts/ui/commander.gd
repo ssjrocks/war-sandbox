@@ -40,6 +40,13 @@ var _place_from := Vector2.INF  ## where a placing press went down (drag to set 
 var _route_from := Vector2.INF  ## where a right press went down
 var _route_pts := PackedVector3Array()  ## a route being drawn with the right button
 var clipboard: Array = []  ## unit records (sim.unit_records) from Ctrl+C
+## Set by the trigger editor: the next left press-and-drag paints a circle (press at the centre,
+## drag out the radius) and calls it with (centre: Vector3, radius: float).
+var area_callback := Callable()
+var show_areas := false  ## draw the triggers' areas (while the trigger editor is open)
+var _area_from := Vector3.INF
+var _area_r := 0.0
+var _areas: ImmediateMesh
 ## Undo history: {kind: "place" | "remove" | "move", ids, records | before/after}.
 var undo_stack: Array[Dictionary] = []
 var redo_stack: Array[Dictionary] = []
@@ -73,6 +80,17 @@ func setup(p_sim: Object, p_camera: Camera3D, p_views: UnitViews, p_height_at: C
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 	_ring_marks = UnitViews.add_markers(self, UnitViews.marker_texture("ring"), 18.0, 1)
+	_areas = ImmediateMesh.new()
+	var areas_mi := MeshInstance3D.new()
+	areas_mi.mesh = _areas
+	var area_mat := StandardMaterial3D.new()
+	area_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	area_mat.vertex_color_use_as_albedo = true
+	area_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	areas_mi.material_override = area_mat
+	areas_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	areas_mi.custom_aabb = AABB(Vector3(-1e5, -1e4, -1e5), Vector3(2e5, 2e4, 2e5))
+	add_child(areas_mi)
 	_routes = ImmediateMesh.new()
 	var routes_mi := MeshInstance3D.new()
 	routes_mi.mesh = _routes
@@ -138,6 +156,18 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if area_callback.is_valid():
+				# Painting a trigger area: press at the centre, drag out the radius.
+				if mb.pressed:
+					_area_from = ground_point(mb.position)
+					_area_r = 0.0
+				elif _area_from != Vector3.INF:
+					if _area_r >= 5.0:
+						area_callback.call(_area_from, _area_r)
+						area_callback = Callable()
+					_area_from = Vector3.INF
+				get_viewport().set_input_as_handled()
+				return
 			if not placing.is_empty():
 				# Press where it goes, drag toward where it faces, release to place.
 				if mb.pressed:
@@ -178,6 +208,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				else:
 					_move_to(_route_from if _route_pts.size() < 2 else mb.position, mb.shift_pressed)
 				_route_from = Vector2.INF
+	elif e is InputEventMouseMotion and _area_from != Vector3.INF:
+		var g := ground_point((e as InputEventMouseMotion).position)
+		if g != Vector3.INF:
+			_area_r = Vector2(g.x - _area_from.x, g.z - _area_from.z).length()
 	elif e is InputEventMouseMotion and _route_from != Vector2.INF:
 		var g := ground_point((e as InputEventMouseMotion).position)
 		if g != Vector3.INF and (_route_pts.is_empty() or g.distance_to(_route_pts[_route_pts.size() - 1]) >= ROUTE_STEP):
@@ -342,6 +376,7 @@ func update_view(alpha: float) -> void:
 			_ring_marks.set_instance_transform(k, Transform3D(Basis(), pos[i] + Vector3(0, above, 0)))
 			_ring_marks.set_instance_color(k, Color(1.0, 0.85, 0.2))
 	_draw_routes(ids)
+	_draw_areas()
 	_ghost.visible = not placing.is_empty()
 	if _ghost.visible:
 		var p := ground_point(get_viewport().get_mouse_position())
@@ -497,3 +532,36 @@ func redo() -> void:
 			sim.teleport_units(e["ids"], e["after"]["pos"], e["after"]["head"])
 	undo_stack.append(e)
 	_set_selection(PackedInt32Array() if e["kind"] == "remove" else e["ids"])
+
+
+## The triggers' areas (in their side's colour, faded once fired) and the one being painted.
+func _draw_areas() -> void:
+	_areas.clear_surfaces()
+	var circles: Array = []
+	if show_areas:
+		for a in sim.trigger_areas():
+			var colour := Color(0.35, 0.55, 1.0) if int(a["team"]) == 0 else Color(1.0, 0.35, 0.3)
+			colour.a = 0.35 if a["fired"] else 0.9
+			circles.append([a["centre"], float(a["radius"]), colour])
+	if _area_from != Vector3.INF and _area_r > 0.0:
+		circles.append([_area_from, _area_r, Color(1.0, 0.9, 0.3, 0.9)])
+	if circles.is_empty():
+		return
+	_areas.surface_begin(Mesh.PRIMITIVE_LINES)
+	for c in circles:
+		var centre: Vector3 = c[0]
+		var r: float = c[1]
+		var n := clampi(int(r / 4.0), 24, 96)
+		var prev := Vector3.INF
+		for k in n + 1:
+			var a := TAU * k / n
+			var x := centre.x + cos(a) * r
+			var z := centre.z + sin(a) * r
+			var p := Vector3(x, float(height_at.call(x, z)) + 0.8, z)
+			if prev != Vector3.INF:
+				_areas.surface_set_color(c[2])
+				_areas.surface_add_vertex(prev)
+				_areas.surface_set_color(c[2])
+				_areas.surface_add_vertex(p)
+			prev = p
+	_areas.surface_end()
