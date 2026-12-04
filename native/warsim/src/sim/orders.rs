@@ -135,6 +135,12 @@ pub struct Script {
     heading: [f32; 2],
     /// A group move's members in slot order (slot 0 first).
     ranks: Vec<u32>,
+    /// The anchor's way to route point `way_leg` (round what's in the way), and its next point.
+    way: Vec<[f32; 2]>,
+    way_k: usize,
+    way_leg: Option<usize>,
+    /// Where the anchor has been (every 2 m), newest last: a column follows it round bends.
+    trail: VecDeque<[f32; 2]>,
 }
 
 impl Script {
@@ -174,6 +180,9 @@ impl Script {
         self.started = None;
         self.leg = 0;
         self.ranks.clear();
+        self.way.clear();
+        self.way_leg = None;
+        self.trail.clear();
     }
 }
 
@@ -183,6 +192,31 @@ fn merge(over: RoeSettings, base: RoeSettings) -> RoeSettings {
         max_range_m: over.max_range_m.or(base.max_range_m),
         retreat_at: over.retreat_at.or(base.retreat_at),
     }
+}
+
+/// Fastest a group marches (m/s, about 43 km/h: a convoy on a road).
+const MARCH_SPEED: f32 = 12.0;
+
+/// The point `back` metres behind the anchor along the trail it left (newest point last); past the
+/// trail's start, straight back along `heading`.
+fn along_trail(
+    anchor: [f32; 2],
+    trail: &VecDeque<[f32; 2]>,
+    heading: [f32; 2],
+    back: f32,
+) -> [f32; 2] {
+    let mut at = anchor;
+    let mut left = back;
+    for p in trail.iter().rev() {
+        let d = super::paths::dist(at, *p);
+        if d >= left && d > 0.0 {
+            let t = left / d;
+            return [at[0] + (p[0] - at[0]) * t, at[1] + (p[1] - at[1]) * t];
+        }
+        left -= d;
+        at = *p;
+    }
+    [at[0] - heading[0] * left, at[1] - heading[1] * left]
 }
 
 /// Slot of member `k` of `n` in a formation: (metres to the right, metres back) from the anchor.
@@ -366,6 +400,8 @@ impl Sim {
         sc.leg = 0;
         sc.heading = h;
         sc.ranks = ranks;
+        sc.way_leg = None;
+        sc.trail.clear();
         for &m in members {
             self.units[m].order = Order::FollowGroup;
             self.units[m].cover_goal = None;
@@ -602,12 +638,17 @@ impl Sim {
         let spacing = self.spacing(vehicle, formation);
         let straggle = if vehicle { 60.0 } else { 15.0 };
         let near = if vehicle { 10.0 } else { 3.0 };
-        let sc = self.groups[g].script.clone();
+        let column = formation == Formation::Column;
+        let mut leg = self.groups[g].script.leg.min(route.len() - 1);
+        if self.groups[g].script.way_leg != Some(leg) {
+            self.plan_way(g, members, leg, route[leg], column && vehicle);
+        }
+        let mut sc = self.groups[g].script.clone();
         let mut anchor = sc.anchor;
-        let mut leg = sc.leg.min(route.len() - 1);
         let mut heading = sc.heading;
-        // Direction of travel: toward the next point (kept when the last one is reached).
-        let to = route[leg];
+        // Direction of travel: toward the next point of its way (kept when the last one is reached).
+        let to = sc.way[sc.way_k];
+        let way_end = sc.way_k + 1 >= sc.way.len();
         let (dx, dz) = (to[0] - anchor[0], to[1] - anchor[1]);
         let d = (dx * dx + dz * dz).sqrt();
         if d > 0.5 {
@@ -620,6 +661,9 @@ impl Sim {
         let slots: Vec<[f32; 2]> = (0..n)
             .map(|k| {
                 let (r, back) = slot(formation, k, n, spacing);
+                if column {
+                    return along_trail(anchor, &sc.trail, heading, back);
+                }
                 [
                     anchor[0] + right[0] * r - heading[0] * back,
                     anchor[1] + right[1] * r - heading[1] * back,
@@ -634,32 +678,76 @@ impl Sim {
                 ((p[0] - s[0]).powi(2) + (p[2] - s[1]).powi(2)).sqrt()
             })
             .fold(0.0f32, f32::max);
-        // The anchor walks at the slowest member's pace, a little under it, and waits for stragglers.
+        // The anchor goes at the slowest member's pace over the ground under it (faster on roads, up
+        // to a convoy's speed), a little under it, and waits for stragglers.
         let pace = members
             .iter()
-            .map(|m| self.types[self.units[*m].ty].offroad_speed)
+            .map(|m| {
+                let ty = &self.types[self.units[*m].ty];
+                let going = self
+                    .nav
+                    .as_ref()
+                    .map_or(1.0, |nav| nav.factor_at(anchor, ty.profile));
+                ty.offroad_speed * if going > 0.0 { going } else { 1.0 }
+            })
             .fold(f32::INFINITY, f32::min)
+            .min(MARCH_SPEED)
             * 0.85;
         let last = leg == route.len() - 1;
         if lag < straggle {
             let step = pace * dt;
             if d <= step {
                 anchor = to;
-                if !last {
+                if !way_end {
+                    sc.way_k += 1;
+                } else if !last {
                     leg += 1;
                 }
             } else {
                 anchor = [anchor[0] + dx / d * step, anchor[1] + dz / d * step];
             }
         }
+        if column
+            && sc
+                .trail
+                .back()
+                .is_none_or(|b| super::paths::dist(*b, anchor) >= 2.0)
+        {
+            sc.trail.push_back(anchor);
+            let keep = (n as f32 * spacing / 2.0) as usize + 8;
+            while sc.trail.len() > keep {
+                sc.trail.pop_front();
+            }
+        }
         for (m, s) in members.iter().zip(&slots) {
             self.units[*m].plan_goal = Some(*s);
         }
-        let sc = &mut self.groups[g].script;
         sc.anchor = anchor;
         sc.leg = leg;
         sc.heading = heading;
-        last && d <= 0.5 && lag < near
+        self.groups[g].script = sc;
+        last && way_end && d <= 0.5 && lag < near
+    }
+
+    /// The anchor's way from where it is to `to`: straight when nothing is in the way, else a path for
+    /// the group's most restricted member (along the roads for a vehicle column).
+    fn plan_way(&mut self, g: usize, members: &[usize], leg: usize, to: [f32; 2], roads: bool) {
+        let from = self.groups[g].script.anchor;
+        let profile = self.group_profile(members);
+        let clear = self.nav.as_ref().is_none_or(|nav| {
+            nav.line_min(from, to, |c| super::paths::plan_factor(c, profile, roads)) >= 0.99
+                && !(roads && profile.road > 1.05)
+        });
+        let way = if clear {
+            vec![to]
+        } else {
+            self.search_path(profile, roads, from, to)
+                .unwrap_or_else(|| vec![to])
+        };
+        let sc = &mut self.groups[g].script;
+        sc.way = way;
+        sc.way_k = 0;
+        sc.way_leg = Some(leg);
     }
 
     fn run_unit_script(&mut self, i: usize) {
@@ -816,13 +904,11 @@ mod tests {
         for &i in &ids {
             let u = &s.units()[i as usize];
             assert_eq!(u.order, Order::Hold);
-            assert!(
-                (u.pos[0] + 100.0).abs() < 10.0,
-                "on the second leg's line: {:?}",
-                u.pos
-            );
-            // 36 soldiers 6 m apart: the column's tail is 210 m behind its head.
-            assert!(u.pos[2] > -15.0 && u.pos[2] < 205.0, "{:?}", u.pos);
+            // 36 soldiers 6 m apart: the column is 210 m long, its tail round the corner on the
+            // first leg (it follows the head's trail).
+            let second = (u.pos[0] + 100.0).abs() < 3.0 && u.pos[2] > -3.0 && u.pos[2] < 203.0;
+            let first = u.pos[2].abs() < 3.0 && u.pos[0] > -125.0 && u.pos[0] < -97.0;
+            assert!(second || first, "on the route: {:?}", u.pos);
         }
         assert!(deepest > 190.0, "the head reached the end: {deepest:.0}");
     }

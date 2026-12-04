@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Units finding their way round buildings, woods and water: the map's nav grid (`crate::nav`) and A*
+//! paths, searched only when the straight way is blocked or slow, and spread over ticks by a budget.
+
+use super::Sim;
+use crate::nav::{Nav, Profile, factor};
+
+/// Cells path searches may expand per tick on average, and at most in one burst.
+pub(super) const NODES_PER_TICK: f32 = 40_000.0;
+pub(super) const NODES_BURST: f32 = 300_000.0;
+/// Most cells one search may expand (a way round a few square kilometres of woods).
+const MAX_NODES: usize = 250_000;
+
+pub(super) fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// Speed factor of a class byte for planning: with `prefer_roads` roads count at their speed, else
+/// as open ground (a tactical move goes across country, but a road still gets it through woods).
+pub(super) fn plan_factor(class: u8, p: Profile, prefer_roads: bool) -> f32 {
+    let f = factor(class, p);
+    if prefer_roads { f } else { f.min(1.0) }
+}
+
+impl Sim {
+    /// Builds the nav grid again after the terrain's layers changed.
+    pub(super) fn refresh_nav(&mut self) {
+        if self.nav_stale {
+            self.nav = Nav::build(&self.terrain);
+            self.nav_stale = false;
+            for u in &mut self.units {
+                u.path.clear();
+            }
+        }
+    }
+
+    /// The profile of a group moving together: its most restricted mover and its slowest road gain.
+    pub(super) fn group_profile(&self, members: &[usize]) -> Profile {
+        members
+            .iter()
+            .map(|m| self.types[self.units[*m].ty].profile)
+            .reduce(|a, b| Profile {
+                mover: a.mover.worst(b.mover),
+                road: a.road.min(b.road),
+            })
+            .unwrap_or(Profile::FOOT)
+    }
+
+    /// A path search, counted against the tick's budget and the stats.
+    pub(super) fn search_path(
+        &mut self,
+        p: Profile,
+        prefer_roads: bool,
+        from: [f32; 2],
+        to: [f32; 2],
+    ) -> Option<Vec<[f32; 2]>> {
+        let nav = self.nav.as_ref()?;
+        let found = self
+            .pathfinder
+            .find(nav, p, prefer_roads, from, to, MAX_NODES);
+        let n = self.pathfinder.expanded;
+        self.path_budget -= n as f32;
+        self.stats.paths += 1;
+        self.stats.path_nodes += n as u64;
+        if found.is_none() {
+            self.stats.path_fails += 1;
+        }
+        found
+    }
+
+    /// Where unit `i` heads next on its way to `goal`: the goal itself while the straight way there is
+    /// clear, else the next point of a path round what's in the way. None when it stands at the end of
+    /// a path that couldn't take it to the goal itself (the goal is in a building, say).
+    pub(super) fn nav_target(
+        &mut self,
+        i: usize,
+        goal: [f32; 2],
+        prefer_roads: bool,
+    ) -> Option<[f32; 2]> {
+        let Some(nav) = self.nav.as_ref() else {
+            return Some(goal);
+        };
+        let dt = self.cfg.tick;
+        let ty = &self.types[self.units[i].ty];
+        let (profile, reach) = (ty.profile, if ty.vehicle { 5.0 } else { 1.5 });
+        let plan = |c: u8| plan_factor(c, profile, prefer_roads);
+        let u = &mut self.units[i];
+        let here = [u.pos[0], u.pos[2]];
+        let to_goal = dist(here, goal);
+        if !u.path.is_empty() {
+            // Still the same goal (it may creep, like a formation slot): follow the path.
+            if dist(u.path_to, goal) <= (to_goal * 0.2).clamp(4.0, 25.0) {
+                let last = u.path.len() - 1;
+                while u.path_k < last && dist(here, u.path[u.path_k]) < reach {
+                    u.path_k += 1;
+                }
+                if u.path_k < last {
+                    return Some(u.path[u.path_k]);
+                }
+                // The last leg: to the goal if the way is clear, else to the path's end beside it.
+                let end = u.path[last];
+                if nav.line_min(here, goal, plan) > 0.0 {
+                    return Some(goal);
+                }
+                return if dist(here, end) < 0.5 {
+                    None
+                } else {
+                    Some(end)
+                };
+            }
+            u.path.clear();
+        }
+        if u.nav_in > 0.0 {
+            u.nav_in -= dt;
+            return Some(goal);
+        }
+        u.nav_in = 1.0;
+        // Search when something stops it on the straight way, when that way crosses slow ground (woods,
+        // wetland) for a while, or when a vehicle on a long move could use the roads.
+        let lowest = nav.line_min(here, goal, plan);
+        let search = lowest <= 0.0
+            || (lowest < 0.99 && to_goal > 40.0)
+            || (prefer_roads && profile.road > 1.05 && to_goal > 150.0);
+        if !search {
+            return Some(goal);
+        }
+        if self.path_budget <= 0.0 {
+            self.units[i].nav_in = 0.0; // the next tick
+            return Some(goal);
+        }
+        match self.search_path(profile, prefer_roads, here, goal) {
+            Some(path) => {
+                let u = &mut self.units[i];
+                u.path = path;
+                u.path_k = 0;
+                u.path_to = goal;
+                Some(u.path[0])
+            }
+            None => {
+                self.units[i].nav_in = 3.0;
+                Some(goal)
+            }
+        }
+    }
+
+    /// The rest of the path unit `i` is following (empty: none, or it goes straight), for drawing.
+    pub fn unit_path(&self, i: usize) -> &[[f32; 2]] {
+        self.units
+            .get(i)
+            .map_or(&[], |u| &u.path[u.path_k.min(u.path.len())..])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::catalogue::Catalogue;
+    use crate::nav::Profile;
+    use crate::sim::Order;
+    use crate::{Heightfield, Sim, SimConfig};
+    use std::path::Path;
+
+    #[test]
+    fn a_soldier_walks_round_a_row_of_houses_through_the_gap() {
+        let cat = Catalogue::load_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/data/catalogue"),
+        )
+        .unwrap();
+        let n = 201;
+        let mut h = Heightfield::flat(n, n, 2.0, 0.0);
+        // Houses along z = 0 from x = -150 to 150, a 10 m gap at x = 100.
+        let mut o = vec![0u8; n * n];
+        for iz in 0..n {
+            for ix in 0..n {
+                let (x, z) = (h.min_x() + ix as f32 * 2.0, h.min_z() + iz as f32 * 2.0);
+                if z.abs() <= 6.0 && x.abs() <= 150.0 && !(95.0..=105.0).contains(&x) {
+                    o[iz * n + ix] = (2 << 6) | 6;
+                }
+            }
+        }
+        h.set_obstacles(o).unwrap();
+        let mut s = Sim::new(SimConfig::default(), h, cat, 3);
+        let id = s.spawn("us_rifleman", 0, 0.0, -40.0, 0.0).unwrap();
+        s.order(id, Order::MoveTo { x: 0.0, z: 40.0 });
+        for _ in 0..(300.0 / 0.05) as usize {
+            s.step();
+            let p = s.units()[id as usize].pos;
+            let nav = s.nav().unwrap();
+            assert!(
+                nav.factor_at([p[0], p[2]], Profile::FOOT) > 0.0,
+                "in a house: {p:?}"
+            );
+        }
+        let p = s.units()[id as usize].pos;
+        assert!(
+            (p[0]).abs() < 3.0 && (p[2] - 40.0).abs() < 3.0,
+            "arrived: {p:?}"
+        );
+        assert!(s.stats().paths >= 1);
+    }
+}

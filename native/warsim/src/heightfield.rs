@@ -13,6 +13,9 @@ pub struct Heightfield {
     /// What stands on each sample's cell (empty: nothing): kind << 6 | height in whole metres,
     /// kind 0 open, 1 woods, 2 building (mapforge's obstacles.u8).
     obstacles: Vec<u8>,
+    /// The going on each sample's cell (empty: open everywhere): 0 open, 1 road, 2 track, 3 water,
+    /// 4 wetland (mapforge's going.u8).
+    going: Vec<u8>,
 }
 
 /// What stands on the ground at a point.
@@ -63,6 +66,7 @@ impl Heightfield {
             origin_z,
             heights,
             obstacles: Vec::new(),
+            going: Vec::new(),
         })
     }
 
@@ -80,6 +84,35 @@ impl Heightfield {
         }
         self.obstacles = obstacles;
         Ok(())
+    }
+
+    /// Adds the going for movement: one byte per sample (0 open, 1 road, 2 track, 3 water,
+    /// 4 wetland), row-major like the heights.
+    pub fn set_going(&mut self, going: Vec<u8>) -> Result<(), String> {
+        if going.len() != self.width * self.depth {
+            return Err(format!(
+                "expected {} going bytes for {}x{}, got {}",
+                self.width * self.depth,
+                self.width,
+                self.depth,
+                going.len()
+            ));
+        }
+        if let Some(i) = going.iter().position(|g| *g > 4) {
+            return Err(format!("going byte {i} is {} (0 to 4 allowed)", going[i]));
+        }
+        self.going = going;
+        Ok(())
+    }
+
+    /// The obstacle bytes (empty if the map has none).
+    pub fn obstacles(&self) -> &[u8] {
+        &self.obstacles
+    }
+
+    /// The going bytes (empty if the map has none).
+    pub fn going(&self) -> &[u8] {
+        &self.going
     }
 
     /// What stands at (x, z) and the height of its top above sea level (the nearest sample's cell).

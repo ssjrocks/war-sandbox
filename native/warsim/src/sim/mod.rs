@@ -35,6 +35,7 @@ mod infantry;
 #[cfg(test)]
 mod missile_tests;
 mod orders;
+mod paths;
 mod roe;
 mod sensors;
 mod triggers;
@@ -129,6 +130,10 @@ pub struct Stats {
     pub ground_impacts: u64,
     /// Rounds stopped by a building or a tree.
     pub obstacle_hits: u64,
+    /// Paths searched for units and group routes, searches that found no way, and cells expanded.
+    pub paths: u64,
+    pub path_fails: u64,
+    pub path_nodes: u64,
     pub expired: u64,
     pub los_checks: u64,
 }
@@ -187,6 +192,8 @@ pub struct UnitType {
     pub vehicle: bool,
     pub road_speed: f32,
     pub offroad_speed: f32,
+    /// What carries it, and its road speed over its cross-country speed (for paths and going).
+    pub profile: crate::nav::Profile,
     pub turn_rate: f32,
     pub hp: f32,
     pub armour: Armour,
@@ -290,6 +297,12 @@ pub struct Unit {
     /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
     goal: Option<[f32; 2]>,
     goal_in: f32,
+    /// A path around what's in the way (points to head for in turn), the goal it was found for, the
+    /// next point, and when to look again whether the straight way is clear.
+    path: Vec<[f32; 2]>,
+    path_to: [f32; 2],
+    path_k: usize,
+    nav_in: f32,
     pub order: Order,
     /// Its own order queue, used once it has left its group's script (`detached`).
     pub script: Script,
@@ -457,6 +470,13 @@ pub struct Sim {
     /// Near misses found this substep: (unit, suppression, position along the segment).
     near: Vec<(u32, f32, f32)>,
     grid: Grid,
+    /// The map's ground for movement (None: no obstacle or going layers), rebuilt when the terrain
+    /// changes; the A* search's working arrays; and how many cells searches may still expand (topped
+    /// up each tick, so a burst of searches is spread over the next ticks).
+    nav: Option<crate::nav::Nav>,
+    nav_stale: bool,
+    pathfinder: crate::nav::Pathfinder,
+    path_budget: f32,
     events: Vec<Event>,
     stats: Stats,
 }
@@ -509,6 +529,10 @@ impl Sim {
             trigger_errors: Vec::new(),
             near: Vec::new(),
             grid,
+            nav: None,
+            nav_stale: true,
+            pathfinder: Default::default(),
+            path_budget: 0.0,
             events: Vec::new(),
             stats: Stats::default(),
         };
@@ -629,6 +653,14 @@ impl Sim {
                 vehicle,
                 road_speed: u.mobility.road_kmh / 3.6,
                 offroad_speed: u.mobility.offroad_kmh / 3.6,
+                profile: crate::nav::Profile {
+                    mover: match u.mobility.kind {
+                        MobilityKind::Foot => crate::nav::Mover::Foot,
+                        MobilityKind::Tracked => crate::nav::Mover::Tracked,
+                        MobilityKind::Wheeled => crate::nav::Mover::Wheeled,
+                    },
+                    road: (u.mobility.road_kmh / u.mobility.offroad_kmh.max(0.1)).max(1.0),
+                },
                 turn_rate: match u.mobility.kind {
                     MobilityKind::Foot => 6.0,
                     MobilityKind::Tracked => 0.6,
@@ -688,9 +720,15 @@ impl Sim {
     pub fn type_by_id(&self, id: &str) -> Option<usize> {
         self.type_index.get(id).copied()
     }
-    /// The ground, to add what stands on it (`Heightfield::set_obstacles`).
+    /// The ground, to add what stands on it (`Heightfield::set_obstacles`, `set_going`).
     pub fn terrain_mut(&mut self) -> &mut Heightfield {
+        self.nav_stale = true;
         &mut self.terrain
+    }
+    /// The ground for movement, if the map has obstacle or going layers.
+    pub fn nav(&mut self) -> Option<&crate::nav::Nav> {
+        self.refresh_nav();
+        self.nav.as_ref()
     }
     pub fn weapon_types(&self) -> &[WeaponType] {
         &self.weapons
@@ -809,6 +847,10 @@ impl Sim {
             down_for: 0.0,
             goal: None,
             goal_in: 0.0,
+            path: Vec::new(),
+            path_to: [0.0; 2],
+            path_k: 0,
+            nav_in: 0.0,
             order: Order::Hold,
             script: Script::default(),
             detached: false,
@@ -971,6 +1013,8 @@ impl Sim {
 
     /// Advances the simulation by one tick.
     pub fn step(&mut self) {
+        self.refresh_nav();
+        self.path_budget = (self.path_budget + paths::NODES_PER_TICK).min(paths::NODES_BURST);
         self.grid.rebuild(&self.units);
         self.update_targets();
         self.update_infantry();
@@ -1357,9 +1401,23 @@ impl Sim {
                 stop(self, false);
                 continue;
             };
-            let (dx, dz) = (goal[0] - u.pos[0], goal[1] - u.pos[2]);
+            let (gx, gz) = (goal[0] - u.pos[0], goal[1] - u.pos[2]);
+            if gx * gx + gz * gz < arrive * arrive {
+                stop(self, true);
+                continue;
+            }
+            // Round what's in the way: head for the next point of a path to the goal. Vehicles sent
+            // somewhere keep to the roads where that's quicker.
+            let prefer_roads = ty.vehicle && matches!(u.order, Order::MoveTo { .. });
+            let Some(target) = self.nav_target(i, goal, prefer_roads) else {
+                stop(self, true); // as near as it can get
+                continue;
+            };
+            let ty = &self.types[self.units[i].ty];
+            let u = &self.units[i];
+            let (dx, dz) = (target[0] - u.pos[0], target[1] - u.pos[2]);
             let dist = (dx * dx + dz * dz).sqrt();
-            if dist < arrive {
+            if dist < 1e-3 {
                 stop(self, true);
                 continue;
             }
@@ -1372,15 +1430,41 @@ impl Sim {
             if u.wound == Wound::Light {
                 speed *= inf.wounded_speed;
             }
+            // The going: faster on roads, slower in woods and wetland. Nothing steps into a building or
+            // water, but slides along it (from inside one, placed there, anything goes).
+            let here = [u.pos[0], u.pos[2]];
+            let going = self
+                .nav
+                .as_ref()
+                .map_or(1.0, |n| n.factor_at(here, ty.profile));
+            let pace = if going > 0.0 { going } else { 1.0 };
+            let step = (ty.offroad_speed * speed * pace * dt).min(dist);
+            let (mut fx, mut fz) = (dx / dist, dz / dist);
             // Slope: slower uphill.
-            let step = (ty.offroad_speed * speed * dt).min(dist);
-            let (fx, fz) = (dx / dist, dz / dist);
             let ahead = self
                 .terrain
                 .height_at(u.pos[0] + fx * 2.0, u.pos[2] + fz * 2.0);
             let grade = (ahead - u.pos[1]) / 2.0;
             let slope_factor = (1.0 - grade.max(0.0) * 3.0).clamp(0.25, 1.0);
-            let mv = if facing { step * slope_factor } else { 0.0 };
+            let mut mv = if facing { step * slope_factor } else { 0.0 };
+            if let Some(nav) = self.nav.as_ref()
+                && mv > 0.0
+                && going > 0.0
+            {
+                let blocked = |(a, b): (f32, f32)| {
+                    nav.factor_at([here[0] + a * mv, here[1] + b * mv], ty.profile) <= 0.0
+                };
+                if blocked((fx, fz)) {
+                    let slide = [0.5f32, -0.5, 1.0, -1.0, 1.5, -1.5]
+                        .iter()
+                        .map(|a| (fx * a.cos() - fz * a.sin(), fx * a.sin() + fz * a.cos()))
+                        .find(|d| !blocked(*d));
+                    match slide {
+                        Some(d) => (fx, fz) = d,
+                        None => mv = 0.0,
+                    }
+                }
+            }
             let x = (u.pos[0] + fx * mv).clamp(self.terrain.min_x(), self.terrain.max_x());
             let z = (u.pos[2] + fz * mv).clamp(self.terrain.min_z(), self.terrain.max_z());
             let y = self.terrain.height_at(x, z);

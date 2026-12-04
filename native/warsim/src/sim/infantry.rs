@@ -386,10 +386,11 @@ impl Sim {
                 let y = sim.terrain.height_at(p[0], p[1]);
                 let body = [p[0], y + super::infantry::PRONE.centre, p[1]];
                 let eye = [p[0], y + super::infantry::PRONE.eye, p[1]];
-                let hidden = !sim.terrain.line_of_sight(their_eye, body);
-                let sees = sim.terrain.line_of_sight(eye, their_centre);
+                // Hidden by the ground or a wall, or partly by trees (woods thin the view).
+                let hidden = 1.0 - sim.terrain.see_through(their_eye, body);
+                let sees = sim.terrain.see_through(eye, their_centre) > 0.3;
                 let d = ((p[0] - here[0]).powi(2) + (p[1] - here[1]).powi(2)).sqrt();
-                2.0 * hidden as u8 as f32 + 1.5 * sees as u8 as f32 - d / 15.0
+                2.0 * hidden + 1.5 * sees as u8 as f32 - d / 15.0
             };
             let current = score(self, here);
             let mut best = (current + 0.5, None);
@@ -401,8 +402,13 @@ impl Sim {
                 for k in 0..8 {
                     let a = k as f32 * std::f32::consts::FRAC_PI_4;
                     let p = [here[0] + ring * a.cos(), here[1] + ring * a.sin()];
-                    if !self.terrain.contains(p[0], p[1]) {
-                        continue;
+                    if !self.terrain.contains(p[0], p[1])
+                        || self
+                            .nav
+                            .as_ref()
+                            .is_some_and(|n| n.factor_at(p, crate::nav::Profile::FOOT) <= 0.0)
+                    {
+                        continue; // off the map, or in a building or water
                     }
                     self.stats.los_checks += 2;
                     let s = score(self, p);

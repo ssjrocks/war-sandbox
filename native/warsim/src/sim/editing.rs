@@ -115,6 +115,7 @@ impl Sim {
             u.heading = heading;
             u.vel = [0.0; 3];
             u.plan_goal = None;
+            u.path.clear();
             let riders = u.riders.clone();
             for r in riders {
                 self.units[r as usize].pos = [x, y, z];
