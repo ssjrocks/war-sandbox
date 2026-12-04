@@ -155,7 +155,8 @@ jobs:
         run: |
           out=$(build/linux/war-sandbox.x86_64 --headless --quit-after 9000 -- --ui-test --empty --no-reports 2>&1)
           echo "$out" | grep -E "UI |ERROR" || true
-          grep -q "UI TEST OK" <<<"$out"
+          # On failure show the end of the output too (a crash prints no "UI" lines).
+          grep -q "UI TEST OK" <<<"$out" || { echo "--- last lines ---"; tail -40 <<<"$out"; exit 1; }
 
       - name: Package (and sign for the in-game updater)
         env:
