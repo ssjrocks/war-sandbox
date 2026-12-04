@@ -7,7 +7,7 @@
 //! degrees (0 north, 90 east).
 
 use crate::Heightfield;
-use crate::sim::{Order, RoeSettings, Sim, Task, Trigger};
+use crate::sim::{AfterOrders, Order, RoeSettings, Sim, Task, Trigger};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -109,6 +109,17 @@ pub struct Force {
     /// Held back until a trigger's `activate` brings it in (needs a `name`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reserve: bool,
+    /// Follow the orders exactly: no stopping when pinned, no cover, no breaking or pulling back
+    /// (it still fires as its rules allow).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict: bool,
+    /// What it does when its `orders` run out: hold where it is, or advance with the group tactics.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub after_orders: AfterOrders,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -379,6 +390,7 @@ pub fn spawn_force(sim: &mut Sim, f: &Force) -> Result<Vec<u32>, String> {
     if let Some(n) = &f.name {
         sim.set_group_name(group, n);
     }
+    sim.set_group_mode(group, f.strict, f.after_orders);
     if let Some(n) = &f.mounted_in {
         // Fill the named force's carriers in turn.
         let carriers: Vec<u32> = sim

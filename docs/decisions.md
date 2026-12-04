@@ -2,6 +2,20 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 3, mixed mode
+
+Code: `AfterOrders` and `Sim::set_group_mode` in `native/warsim/src/sim/orders.rs`; force `strict` and `after_orders`.
+- **Scripted, then automatic**: `after_orders` says what a force does when its script runs out. `hold` (the
+  default) stays and fights where the script left it. `advance` hands over to the group tactics: line abreast,
+  bounding overwatch, assault.
+- **Defends itself as its ROE allows**: scripted units fire on what they see while following the script.
+  Non-strict groups also react: they go to ground when pinned, crawl to cover, break and rally, and pull back at
+  their ROE casualty limit; their script resumes afterwards.
+- **Strict**: a `strict` force keeps to its script whatever comes in. Its soldiers aren't slowed by suppression
+  or stopped when pinned, don't look for cover, and its group never breaks or pulls back. Its fire still follows
+  its ROE. Meant for staged set pieces. In the test, a strict column under fire from 350 m pressed on 40 m and more
+  further than a normal one, which went to ground.
+
 ## 2026-12-04: Phase 3 step 2, triggers, flags and actions
 
 Code: `native/warsim/src/sim/triggers.rs`; scenario `triggers` and force `reserve`; messages, timeline and result

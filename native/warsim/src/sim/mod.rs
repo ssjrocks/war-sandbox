@@ -39,7 +39,7 @@ pub use armour::Zone;
 pub use group_ai::{Activity, Advance, GroupConfig, Tactic};
 use infantry::{CROUCH, PRONE, near_miss};
 pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
-pub use orders::{Formation, Script, Task, Until};
+pub use orders::{AfterOrders, Formation, Script, Task, Until};
 pub use roe::{Fire, Roe, RoeSettings};
 pub use sensors::{Contact, SensorConfig, Smoke};
 pub use triggers::{Action, Condition, Outcome, Side, Trigger, TriggerState};
@@ -1144,8 +1144,13 @@ impl Sim {
                         )
                     });
             let s = self.units[i].suppression;
-            let suppressed = soldier && s >= inf.suppressed;
-            let pinned = soldier && s >= inf.pinned;
+            // A strict group keeps to its script whatever comes in.
+            let strict = self
+                .groups
+                .get(self.units[i].group as usize)
+                .is_some_and(|g| g.strict);
+            let suppressed = soldier && !strict && s >= inf.suppressed;
+            let pinned = soldier && !strict && s >= inf.pinned;
             if soldier {
                 let u = &mut self.units[i];
                 if engaged || suppressed {

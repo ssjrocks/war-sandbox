@@ -73,6 +73,10 @@ pub struct Group {
     pub script: super::Script,
     /// A name scripts can refer to (a scenario force's `name`; empty if none).
     pub name: String,
+    /// Follows its script exactly: no stopping when pinned, no cover, no breaking or pulling back.
+    pub strict: bool,
+    /// What it does when its script runs out.
+    pub after_orders: super::AfterOrders,
 }
 
 /// Eye height, aim point height and hit radius by stance (metres).
@@ -197,6 +201,8 @@ impl Sim {
             advance: super::Advance::default(),
             script: super::Script::default(),
             name: String::new(),
+            strict: false,
+            after_orders: super::AfterOrders::Hold,
         });
         (self.groups.len() - 1) as u32
     }
@@ -277,6 +283,7 @@ impl Sim {
             group.state = match was {
                 Morale::Broken if group.morale >= cfg.rally_above => Morale::Shaken,
                 Morale::Broken => Morale::Broken,
+                _ if group.strict => Morale::Steady, // scripted to the end
                 _ if group.morale < cfg.broken_below => Morale::Broken,
                 _ if group.morale < cfg.shaken_below => Morale::Shaken,
                 _ => Morale::Steady,
@@ -360,6 +367,7 @@ impl Sim {
                 || self.types[u.ty].vehicle
                 || u.cover_goal.is_some()
                 || self.broken(u.group)
+                || self.groups.get(u.group as usize).is_some_and(|g| g.strict)
             {
                 continue;
             }
