@@ -18,6 +18,7 @@ extends Node3D
 ##   --look=X,Z,YAW,PITCH,DIST  with --bench: camera at a free spot (map metres, degrees, metres)
 ##   --ui-test            drive the controls with input events and check the results (tests/ui_test.gd)
 ##   --scenario=PATH      start from a scenario file (a real map) instead of the demo
+##   --no-dressing        leave the map's trees and buildings out (to compare frame times)
 
 const DEFAULT_MAP := "suwalki_4km"
 const SPEEDS := [0.1, 0.25, 1.0, 2.0, 4.0]  ## 0 = slow motion; keys 1-4 are the rest
@@ -53,6 +54,7 @@ var overlay: SpectatorOverlay
 var bench_time := 0.0
 var frame_ms: PackedFloat32Array = []
 var sim_us: PackedFloat32Array = []
+var gpu_ms: PackedFloat32Array = []  ## the GPU's own time per frame (not the window system's)
 
 
 func _ready() -> void:
@@ -174,6 +176,7 @@ func _ready() -> void:
 		return sim.unit_positions()[sel[0]] if not sel.is_empty() else Vector3.INF
 	if opts.has("bench"):
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 		if opts.has("look"):
 			var l: PackedStringArray = String(opts["look"]).split(",")
 			cam.look_from(Vector3(float(l[0]), 0, float(l[1])), deg_to_rad(float(l[2])),
@@ -460,6 +463,7 @@ func _bench_frame(delta: float) -> void:
 	bench_time += delta
 	if bench_time > 3.0:  # warm-up: shader compiles, first fights
 		frame_ms.append(delta * 1000.0)
+		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
 	if bench_time < float(opts["bench"]) + 3.0:
 		return
 	var sorted := frame_ms.duplicate()
@@ -473,8 +477,15 @@ func _bench_frame(delta: float) -> void:
 		sim_avg += u
 	sim_avg /= maxf(1.0, sim_us.size())
 	var s: Dictionary = sim.stats()
-	print("BENCH units=%d fps_avg=%.1f frame_ms_p99=%.2f sim_ms_avg=%.3f vram_mb=%.0f shots=%d kills=%d pens=%d ricochets=%d alive=%d/%d" % [
-		sim.unit_count(), 1000.0 / avg, sorted[int((sorted.size() - 1) * 0.99)], sim_avg / 1000.0,
+	var gpu_sorted := gpu_ms.duplicate()
+	gpu_sorted.sort()
+	var gpu_avg := 0.0
+	for g in gpu_ms:
+		gpu_avg += g
+	gpu_avg /= maxf(1.0, gpu_ms.size())
+	print("BENCH units=%d fps_avg=%.1f frame_ms_p99=%.2f gpu_ms_avg=%.2f gpu_ms_p99=%.2f sim_ms_avg=%.3f vram_mb=%.0f shots=%d kills=%d pens=%d ricochets=%d alive=%d/%d" % [
+		sim.unit_count(), 1000.0 / avg, sorted[int((sorted.size() - 1) * 0.99)], gpu_avg,
+		gpu_sorted[int((gpu_sorted.size() - 1) * 0.99)] if not gpu_sorted.is_empty() else 0.0, sim_avg / 1000.0,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		s["shots"], s["kills"], s["penetrations"], s["non_penetrations"], sim.alive_count(0), sim.alive_count(1)])
 	set_process(false)

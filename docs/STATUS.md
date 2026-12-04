@@ -11,7 +11,7 @@ Russia battle runs on it.
 | Phase 4 step | State |
 |---|---|
 | 1. mapforge: fetch, process, package, with attribution | Done for land cover and OSM features (`tools/mapforge/map_features.py`); suwalki_4km has them |
-| 2. Godot map loader: land-cover splat textures, vegetation, roads, water, buildings, walls, fences, power lines, bridges | In progress: bare ground and colour map done (`ground.py`); trees and buildings next |
+| 2. Godot map loader: land-cover splat textures, vegetation, roads, water, buildings, walls, fences, power lines, bridges | In progress: bare ground, colour map, trees and buildings done; road and water meshes, walls, fences, power lines, bridges left |
 | 3. Sim map data: line of sight through buildings and forest, road graph and pathfinding, cover points | |
 | 4. Far terrain from a low-resolution DEM; optional 3D Tiles globe | |
 | 5. First real maps: an 8 × 8 km rural box in the Suwałki Gap, then a town map | |

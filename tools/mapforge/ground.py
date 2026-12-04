@@ -11,6 +11,8 @@ The Copernicus DEM is a surface model: forest canopy and roofs are part of its "
            started from is kept in build/cache/dsm/<name>.f32, so the step can run again.
   canopy   canopy.u8: what was taken off (surface - ground), in quarter metres (0-63.75 m), for line
            of sight through woods and buildings.
+  trees    trees.f32: one tree about every --tree-spacing metres (jittered) on WorldCover tree cells
+           where the canopy is over 3 m, as float32 (x, z, height) triples; height from the canopy.
   colour   colour.png: an RGBA tint per height sample for the terrain (Terrain3D's colour map: RGB
            multiplies the ground texture, alpha 0.5 leaves its roughness as it is) from land cover,
            with roads and water drawn on top. Grass, the texture's own look, is white.
@@ -105,6 +107,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--map", required=True, type=Path)
     ap.add_argument("--edge-m", type=float, default=4.0, help="how far around trees and buildings to treat as not ground")
+    ap.add_argument("--tree-spacing", type=float, default=7.0, help="metres between trees in woods")
     a = ap.parse_args()
     map_dir = a.map.resolve()
     meta = json.loads((map_dir / "meta.json").read_text())
@@ -137,6 +140,21 @@ def main() -> None:
     canopy = np.clip(dsm - ground, 0.0, 63.75)
 
     ground.astype("<f4").tofile(map_dir / "heights.f32")
+
+    # Trees: a jittered grid over tree cells with a real canopy; height from the canopy (the DEM's 30 m
+    # cells smooth it, so a little spread is added).
+    rng_t = np.random.default_rng(11)
+    sp = a.tree_spacing
+    g = np.arange(-half + sp / 2, half, sp)
+    tx, tz = np.meshgrid(g, g)
+    tx = tx.ravel() + rng_t.uniform(-0.4, 0.4, tx.size) * sp
+    tz = tz.ravel() + rng_t.uniform(-0.4, 0.4, tz.size) * sp
+    ti = np.clip(((tz - meta["origin_z"]) / cell).astype(int), 0, n - 1)
+    tj = np.clip(((tx - meta["origin_x"]) / cell).astype(int), 0, n - 1)
+    keep = (cover_h[ti, tj] == 10) & (canopy[ti, tj] > 3.0) & ~buildings[ti, tj]
+    th = np.clip(canopy[ti, tj] * rng_t.uniform(0.85, 1.25, ti.size), 4.0, 32.0)
+    trees = np.stack([tx[keep], tz[keep], th[keep]], axis=1).astype("<f4")
+    trees.tofile(map_dir / "trees.f32")
     np.round(canopy * 4.0).astype(np.uint8).tofile(map_dir / "canopy.u8")
 
     # Colour map: land cover tint, then water and roads on top.
@@ -156,13 +174,15 @@ def main() -> None:
     with rasterio.open(map_dir / "colour.png", "w", driver="PNG", width=n, height=n, count=4, dtype="uint8") as dst:
         dst.write(img)
 
-    trees = cover_h == 10
+    tree_cells = cover_h == 10
     meta["surface"] = "DTM: forest canopy and buildings taken off by mapforge's ground.py (canopy.u8 holds what was)"
     meta["canopy"] = {"file": "canopy.u8", "scale_m": 0.25, "note": "surface minus ground, quarter metres"}
     meta["colour"] = {"file": "colour.png", "note": "Terrain3D colour map: RGB tint (grass white), alpha 0.5"}
+    meta["trees"] = {"file": "trees.f32", "count": int(len(trees)), "spacing_m": sp,
+                     "note": "float32 x, z, height (metres) per tree"}
     meta["ground_stats"] = {
         "not_ground_share": round(float(not_ground.mean()), 3),
-        "canopy_mean_trees_m": round(float(canopy[trees].mean()), 1) if trees.any() else 0.0,
+        "canopy_mean_trees_m": round(float(canopy[tree_cells].mean()), 1) if tree_cells.any() else 0.0,
         "canopy_mean_buildings_m": round(float(canopy[buildings].mean()), 1) if buildings.any() else 0.0,
         "canopy_mean_open_m": round(float(canopy[~not_ground].mean()), 2),
     }

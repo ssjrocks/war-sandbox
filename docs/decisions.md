@@ -2,6 +2,31 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 4 step 2b, trees and buildings
+
+Code: `game/scripts/world/map_dressing.gd`; the tree list in `tools/mapforge/ground.py`.
+- **Trees**: mapforge places one about every 7 m, jittered, on WorldCover tree cells where the canopy is over 3 m.
+  Each is 85-125 % of the local canopy height, 4-32 m. They go in `trees.f32` (x, z, height), and the map's
+  `meta.json` counts them: 44,236 on suwalki_4km.
+  - Making the list in numpy keeps a million-cell loop out of the game's load.
+  - In the game, about two in three are cone conifers and the rest round broadleaves, all low-poly stand-ins.
+    They're shaded by instance colour, in one MultiMesh per kind per 512 m tile, and fade out beyond 1.8 km.
+- **Buildings**: every OSM footprint (2,198) is extruded from 0.3 m below the lowest ground under its corners to
+  its height. Walls get outward normals from the outline's winding, and the roof is flat (triangulated outline),
+  in plaster and roof colours. One mesh per 512 m tile, drawn to 4 km.
+- **Cost**: building everything takes about 100 ms at load. GPU time per frame on this RTX 5080, from the
+  viewport's own measurement:
+  - looking into the forest: 2.53 ms (1.23 ms without dressing);
+  - over the town: 1.65 ms (1.46 ms without).
+  - Weaker cards may need fewer trees; `--no-dressing` leaves them out for comparison.
+- **Benchmarks** now report `gpu_ms_avg` / `gpu_ms_p99`. Under Xvfb the frame rate is held near 33 FPS by copying
+  each frame to the virtual screen, so only the GPU time says anything there.
+- **Found in screenshots**:
+  - Vertex colours are read as linear unless the material says sRGB; the trees came out mint green.
+  - Packed arrays are values in GDScript; appending through a dictionary of them placed no trees at all.
+- **Not yet**: road and water meshes (both are only painted on the ground), walls and fences, power lines,
+  bridges, pitched roofs, and units walking through buildings (the sim doesn't know them yet: step 3).
+
 ## 2026-12-04: Phase 4 step 2a, bare ground and a ground colour map
 
 Code: `tools/mapforge/ground.py`; colour maps in `game/tools/import_heightmap.gd`.

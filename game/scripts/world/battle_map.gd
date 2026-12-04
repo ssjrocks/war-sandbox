@@ -11,6 +11,7 @@ const CREDITS := "Map: around Sejny, Poland. Elevation: Copernicus DEM GLO-30 ©
 var meta: Dictionary
 var heights: PackedFloat32Array
 var terrain: Terrain3D
+var dressing: MapDressing
 
 
 ## {"meta": Dictionary, "heights": PackedFloat32Array}, or {} if the map is missing or incomplete.
@@ -55,6 +56,10 @@ func build(map_name: String, data: Dictionary) -> void:
 	mat.set_shader_param("auto_height_reduction", 0.05)
 	mat.set_shader_param("auto_base_texture", 1)
 	mat.set_shader_param("auto_overlay_texture", 0)
+	dressing = MapDressing.new()
+	add_child(dressing)
+	if not "--no-dressing" in OS.get_cmdline_user_args():
+		dressing.build(MAPS + map_name, meta, heights)
 
 
 ## World-space rectangle the map covers (x, z).

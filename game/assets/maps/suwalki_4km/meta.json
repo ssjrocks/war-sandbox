@@ -116,5 +116,11 @@
     "canopy_mean_trees_m": 9.2,
     "canopy_mean_buildings_m": 0.3,
     "canopy_mean_open_m": 0.0
+  },
+  "trees": {
+    "file": "trees.f32",
+    "count": 44236,
+    "spacing_m": 7.0,
+    "note": "float32 x, z, height (metres) per tree"
   }
 }
