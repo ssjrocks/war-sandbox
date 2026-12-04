@@ -1,0 +1,50 @@
+{
+  "id": "bradleys_vs_tanks",
+  "name": "Bradley platoon holds against two T-90Ms",
+  "description": "Four M2A4 Bradleys hold a line; two T-90Ms advance on them from 3 km. TOW-2Bs fly over the tanks and fire down through the roof; the tanks' 125 mm guns outrange the Bradleys' cannons.",
+  "map": {
+    "kind": "flat",
+    "size_m": 4000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 600,
+  "forces": [
+    {
+      "orbat": "us_mech_platoon_vehicles",
+      "team": 0,
+      "at": [
+        -1500,
+        0
+      ],
+      "facing_deg": 90
+    },
+    {
+      "orbat": "ru_tank_section",
+      "team": 1,
+      "at": [
+        1500,
+        0
+      ],
+      "facing_deg": 270,
+      "order": "advance"
+    }
+  ],
+  "expect": [
+    {
+      "metric": "red_win_share",
+      "min": 0.3,
+      "max": 0.95
+    },
+    {
+      "metric": "red_vehicle_losses",
+      "min": 0.5
+    },
+    {
+      "metric": "blue_first_shot",
+      "max": 30
+    }
+  ]
+}

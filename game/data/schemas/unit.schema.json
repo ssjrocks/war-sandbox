@@ -257,6 +257,11 @@
           "description": "A soldier's second weapon (an anti-tank launcher).",
           "type": "string",
           "const": "secondary"
+        },
+        {
+          "description": "A vehicle's missile launcher.",
+          "type": "string",
+          "const": "missile"
         }
       ]
     },

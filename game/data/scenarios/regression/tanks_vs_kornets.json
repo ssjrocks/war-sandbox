@@ -1,0 +1,57 @@
+{
+  "id": "tanks_vs_kornets",
+  "name": "Two Abrams advance on two Kornet teams",
+  "description": "Two M1A2s advance across 3 km of open ground on a Russian anti-tank section holding fire to 2.5 km. The Kornets' tandem warheads get through anything but the turret front; the tanks' guns and thermal sights hunt the teams.",
+  "map": {
+    "kind": "flat",
+    "size_m": 4000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 600,
+  "forces": [
+    {
+      "orbat": "us_tank_section",
+      "team": 0,
+      "at": [
+        -1500,
+        0
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "orbat": "ru_atgm_section",
+      "team": 1,
+      "at": [
+        1500,
+        0
+      ],
+      "facing_deg": 270,
+      "roe": {
+        "max_range_m": 2500
+      }
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_win_share",
+      "min": 0.3,
+      "max": 0.95
+    },
+    {
+      "metric": "blue_vehicle_losses",
+      "min": 0.3
+    },
+    {
+      "metric": "red_losses",
+      "min": 1
+    },
+    {
+      "metric": "red_first_shot",
+      "max": 60
+    }
+  ]
+}

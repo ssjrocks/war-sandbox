@@ -1,0 +1,13 @@
+{
+  "id": "ru_atgm_section",
+  "name": "Russian anti-tank section (2 Kornet teams)",
+  "faction": "ru",
+  "units": [
+    {
+      "unit": "ru_kornet_team",
+      "count": 2
+    }
+  ],
+  "frontage_m": 80,
+  "notes": "Two Kornet teams from a motor rifle battalion's anti-tank platoon."
+}

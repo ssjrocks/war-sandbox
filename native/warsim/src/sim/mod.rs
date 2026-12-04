@@ -29,6 +29,8 @@ mod carriers;
 pub mod damage;
 mod group_ai;
 mod infantry;
+#[cfg(test)]
+mod missile_tests;
 mod orders;
 mod roe;
 mod sensors;
@@ -51,6 +53,9 @@ pub struct SimConfig {
     pub grid_cell: f32,
     /// A soldier's aiming error in combat (radians), on top of the weapon's own dispersion.
     pub infantry_aim_error: f32,
+    /// One-sigma error of a vehicle's fire control on top of its gun's dispersion, radians:
+    /// ranging, cant, crosswind, boresight and ammunition temperature (1.5x on the move).
+    pub vehicle_aim_error: f32,
     /// Seconds an advancing soldier stays down after losing sight of his target.
     pub stay_down: f32,
     /// How close advancing units that see nothing go to the nearest enemy (metres).
@@ -72,6 +77,7 @@ impl Default for SimConfig {
             projectile_ttl: 5.0,
             grid_cell: 100.0,
             infantry_aim_error: 0.004,
+            vehicle_aim_error: 0.00035,
             stay_down: 6.0,
             standoff_vehicle: 30.0,
             standoff_foot: 25.0,
@@ -148,6 +154,7 @@ pub struct AmmoType {
     pub penetration_mm: f32,
     pub penetration_loss_per_m: f32,
     pub blast: Option<crate::catalogue::Blast>,
+    pub guided: Option<crate::catalogue::Guidance>,
 }
 
 #[derive(Clone, Debug)]
@@ -412,6 +419,8 @@ pub struct Sim {
     p_tracer: Vec<u8>,
     /// Unit that fired each projectile (u32::MAX: none).
     p_shooter: Vec<u32>,
+    /// What a guided missile steers onto (NO_TARGET: unguided, or guidance lost).
+    p_target: Vec<u32>,
     air: Air,
     team_roe: [Roe; 2],
     groups: Vec<Group>,
@@ -460,6 +469,7 @@ impl Sim {
             p_ammo: Vec::new(),
             p_tracer: Vec::new(),
             p_shooter: Vec::new(),
+            p_target: Vec::new(),
             air,
             team_roe: [Roe::default(); 2],
             groups: Vec::new(),
@@ -530,6 +540,7 @@ impl Sim {
                     penetration_mm: a.penetration_mm,
                     penetration_loss_per_m: a.penetration_loss_per_km / 1000.0,
                     blast: a.blast,
+                    guided: a.guided,
                 }
             })
             .collect();
@@ -552,6 +563,7 @@ impl Sim {
                     WeaponClass::TankGun => 3.0,
                     WeaponClass::Launcher => 2.0,
                     WeaponClass::Autocannon => 1.5,
+                    WeaponClass::Atgm => 4.0,
                 },
             })
             .collect();
@@ -646,6 +658,10 @@ impl Sim {
     }
     pub fn ammo_types(&self) -> &[AmmoType] {
         &self.ammo
+    }
+    /// Index of the ammunition with this catalogue id.
+    pub fn ammo_index(&self, id: &str) -> Option<usize> {
+        self.ammo.iter().position(|a| a.id == id)
     }
     pub fn alive_count(&self, team: u8) -> usize {
         self.units
@@ -1003,10 +1019,12 @@ impl Sim {
                     if !vehicle {
                         let oty = &self.types[other.ty];
                         let dangerous = oty.class == UnitClass::MachineGunner
-                            || oty
-                                .mounts
-                                .iter()
-                                .any(|m| self.weapons[m.weapon].class == WeaponClass::Launcher);
+                            || oty.mounts.iter().any(|m| {
+                                matches!(
+                                    self.weapons[m.weapon].class,
+                                    WeaponClass::Launcher | WeaponClass::Atgm
+                                )
+                            });
                         if dangerous {
                             f *= 0.6;
                         }
@@ -1057,6 +1075,16 @@ impl Sim {
     fn move_units(&mut self) {
         let dt = self.cfg.tick;
         let inf = self.cfg.infantry.clone();
+        // A side that has seen an enemy in the last 20 s is alert: its soldiers holding a position
+        // lie down instead of standing in the open.
+        let now = self.time;
+        let alert: [bool; 2] = [0, 1].map(|team| {
+            self.spotted[team].iter().enumerate().any(|(k, &seen)| {
+                now - seen < 20.0
+                    && self.units[k].alive
+                    && self.units[k].team.min(1) as usize != team
+            })
+        });
         for i in 0..self.units.len() {
             if !self.units[i].alive {
                 continue;
@@ -1206,6 +1234,7 @@ impl Sim {
                 }
             };
             let u = &self.units[i];
+            let alerted = alert[self.units[i].team.min(1) as usize];
             let stop = |sim: &mut Sim, arrived: bool| {
                 let u = &mut sim.units[i];
                 u.moving = false;
@@ -1219,9 +1248,10 @@ impl Sim {
                 if soldier && fighting_advance {
                     // Covering the group's bound, or fighting it out: from the ground.
                     u.stance = Stance::Prone;
-                } else if soldier && (engaged || suppressed || u.stance != Stance::Stand) {
-                    // Fighting, under fire, or already down: lie (or stay) down.
-                    u.stance = if engaged || suppressed || u.stance == Stance::Prone {
+                } else if soldier && (engaged || suppressed || alerted || u.stance != Stance::Stand)
+                {
+                    // Fighting, under fire, the enemy about, or already down: lie (or stay) down.
+                    u.stance = if engaged || suppressed || alerted || u.stance == Stance::Prone {
                         Stance::Prone
                     } else {
                         Stance::Stand
@@ -1313,7 +1343,13 @@ impl Sim {
                 let Some(load) = self.pick_load(&mt, st, vehicle) else {
                     continue;
                 };
-                self.fire(i, m, t as usize, &mt, &w, mt.loads[load].0);
+                let ammo_i = mt.loads[load].0;
+                self.fire(i, m, t as usize, &mt, &w, ammo_i);
+                // A missile gunner is busy guiding until it arrives.
+                let guiding = self.ammo[ammo_i].guided.map_or(0.0, |g| {
+                    let (a, b) = (self.units[i].pos, self.units[t as usize].pos);
+                    ((a[0] - b[0]).hypot(a[2] - b[2])) / g.speed_mps + 1.0
+                });
                 let jitter = self.rng.range(0.85, 1.15);
                 let st = &mut self.units[i].mounts[m];
                 st.in_mag -= 1;
@@ -1329,6 +1365,7 @@ impl Sim {
                         * jitter
                         * slow
                 };
+                st.cooldown = st.cooldown.max(guiding);
                 let left: u32 = st.stocks.iter().sum();
                 if st.in_mag == 0 && left > 0 {
                     st.in_mag = left.min(w.magazine);
@@ -1405,7 +1442,8 @@ impl Sim {
         let (_, drop, _) = a.aim.at(range);
         // Soldiers add their own aiming error, more on the move; vehicle guns are stabilised.
         let err = if ty.vehicle {
-            w.dispersion
+            let moving = if self.units[shooter].moving { 1.5 } else { 1.0 };
+            w.dispersion.hypot(self.cfg.vehicle_aim_error) * moving
         } else {
             let u = &self.units[shooter];
             let mut e = w.dispersion.hypot(self.cfg.infantry_aim_error);
@@ -1421,8 +1459,19 @@ impl Sim {
             }
             e * (1.0 + 2.0 * u.suppression.min(1.0))
         };
-        let pitch = (dy + drop).atan2(range) + self.rng.normal() * err;
-        let yaw = dz.atan2(dx) + self.rng.normal() * err;
+        let guided = a.guided;
+        let (pitch, yaw) = if guided.is_some() {
+            // A missile leaves toward the target and steers itself; no drop or lead to allow for.
+            let c = self.centre(target);
+            let (gx, gy, gz) = (c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]);
+            ((gy + 1.0).atan2(gx.hypot(gz)), gz.atan2(gx))
+        } else {
+            (
+                (dy + drop).atan2(range) + self.rng.normal() * err,
+                dz.atan2(dx) + self.rng.normal() * err,
+            )
+        };
+        let v = guided.map_or(v, |g| g.speed_mps);
         let dir = [
             pitch.cos() * yaw.cos(),
             pitch.sin(),
@@ -1446,6 +1495,12 @@ impl Sim {
             0
         };
         self.spawn_projectile(pos, vel, team, ammo_i as u16, tracer, shooter as u32);
+        if let Some(g) = guided {
+            let k = self.p_target.len() - 1;
+            self.p_target[k] = target as u32;
+            // Long enough to fly its weapon's whole range.
+            self.p_ttl[k] = w.range / g.speed_mps + 3.0;
+        }
         if !vehicle {
             self.units[shooter].heading = (-dx).atan2(-dz); // soldiers face what they shoot at
         }
@@ -1480,6 +1535,76 @@ impl Sim {
         self.p_ammo.push(ammo);
         self.p_tracer.push(tracer);
         self.p_shooter.push(shooter);
+        self.p_target.push(NO_TARGET);
+    }
+
+    /// Guides missile `j` (at `p`, velocity `v`) for this tick: while its gunner is in action, not
+    /// pinned and can still see the target, it turns toward the target (a top-attack missile aims
+    /// 2 m above it until close) at up to `turn_g`. Otherwise guidance is lost for good.
+    fn steer_missile(
+        &mut self,
+        j: usize,
+        p: [f32; 3],
+        v: [f32; 3],
+        g: crate::catalogue::Guidance,
+    ) -> [f32; 3] {
+        let t = self.p_target[j];
+        if t == NO_TARGET {
+            return v;
+        }
+        let s = self.p_shooter[j] as usize;
+        let gunner_ok = self.units[s].alive
+            && self.units[s].suppression < self.cfg.infantry.pinned
+            && self.units[t as usize].alive
+            && self.sight(s, t as usize) > 0.0;
+        if !gunner_ok {
+            self.p_target[j] = NO_TARGET;
+            return v;
+        }
+        let mut aim = self.centre(t as usize);
+        let tp = self.units[t as usize].pos;
+        let ahead = (tp[0] - p[0]).hypot(tp[2] - p[2]);
+        if g.top_attack {
+            let top = tp[1] + self.types[self.units[t as usize].ty].size[1];
+            // Over the line of sight, then level across the roof.
+            aim[1] = if ahead > 30.0 { top + 2.0 } else { top + 1.5 };
+        }
+        let want = [aim[0] - p[0], aim[1] - p[1], aim[2] - p[2]];
+        let wl = (want[0] * want[0] + want[1] * want[1] + want[2] * want[2])
+            .sqrt()
+            .max(1e-3);
+        let speed = g.speed_mps;
+        let cur = [v[0] / speed, v[1] / speed, v[2] / speed];
+        let des = [want[0] / wl, want[1] / wl, want[2] / wl];
+        let cos = (cur[0] * des[0] + cur[1] * des[1] + cur[2] * des[2]).clamp(-1.0, 1.0);
+        let angle = cos.acos();
+        let max_turn = g.turn_g * 9.81 / speed * self.cfg.tick;
+        let f = if angle <= max_turn {
+            1.0
+        } else {
+            max_turn / angle
+        };
+        let d = [
+            cur[0] + (des[0] - cur[0]) * f,
+            cur[1] + (des[1] - cur[1]) * f,
+            cur[2] + (des[2] - cur[2]) * f,
+        ];
+        let dl = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6);
+        [d[0] / dl * speed, d[1] / dl * speed, d[2] / dl * speed]
+    }
+
+    /// A top-attack missile at `p` passing over its target: the target and the point on its roof.
+    fn over_target(&self, j: usize, p: [f32; 3]) -> Option<(usize, [f32; 3])> {
+        let t = self.p_target[j];
+        if t == NO_TARGET {
+            return None;
+        }
+        let u = &self.units[t as usize];
+        let size = self.types[u.ty].size;
+        let top = u.pos[1] + size[1];
+        let close = (u.pos[0] - p[0]).hypot(u.pos[2] - p[2]) < size[0].min(size[2]) * 0.5;
+        (u.alive && close && p[1] > top && p[1] < top + 6.0)
+            .then_some((t as usize, [u.pos[0], top, u.pos[2]]))
     }
 
     fn update_projectiles(&mut self) {
@@ -1493,9 +1618,33 @@ impl Sim {
             let mut v = self.p_vel[j];
             let ammo = self.p_ammo[j] as usize;
             let drag = self.ammo[ammo].drag;
+            let guided = self.ammo[ammo].guided;
+            if let Some(g) = guided {
+                v = self.steer_missile(j, p, v, g);
+            }
+            let steering = guided.is_some() && self.p_target[j] != NO_TARGET;
             for _ in 0..n_sub {
                 let np;
-                (np, v) = ballistics::step(p, v, &drag, &self.air, h);
+                if steering {
+                    np = [p[0] + v[0] * h, p[1] + v[1] * h, p[2] + v[2] * h];
+                    // Top attack: fire straight down into the roof when passing over the target.
+                    if guided.is_some_and(|g| g.top_attack)
+                        && let Some((u, at)) = self.over_target(j, np)
+                    {
+                        let speed = guided.map_or(200.0, |g| g.speed_mps);
+                        self.apply_hit(
+                            u,
+                            j,
+                            at,
+                            (armour::FACE_TOP, [0.0, 1.0, 0.0]),
+                            [0.0, -speed, 0.0],
+                        );
+                        remove = true;
+                        break;
+                    }
+                } else {
+                    (np, v) = ballistics::step(p, v, &drag, &self.air, h);
+                }
                 let mut near = std::mem::take(&mut self.near);
                 near.clear();
                 let calibre = self.ammo[ammo].calibre_mm;
@@ -1550,6 +1699,7 @@ impl Sim {
                 self.p_ammo.swap_remove(j);
                 self.p_tracer.swap_remove(j);
                 self.p_shooter.swap_remove(j);
+                self.p_target.swap_remove(j);
             } else {
                 self.p_pos[j] = p;
                 self.p_vel[j] = v;
@@ -1799,6 +1949,10 @@ mod tests {
         );
         let mut on = [0u32; 2];
         for _ in 0..(20.0 / 0.05) as usize {
+            // Both stand (holding soldiers lie down once they've seen an enemy): only value differs.
+            for u in [rifle, mg] {
+                s.units[u as usize].stance = Stance::Stand;
+            }
             s.step();
             match s.units[blue].mounts[0].target {
                 t if t == rifle => on[0] += 1,
@@ -1920,6 +2074,7 @@ mod tests {
             });
             let cfg = SimConfig {
                 infantry_aim_error: 0.0,
+                vehicle_aim_error: 0.00035,
                 ..SimConfig::default()
             };
             let mut s = Sim::new(cfg, terrain, real_catalogue(), 5);

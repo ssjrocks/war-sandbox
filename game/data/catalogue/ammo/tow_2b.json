@@ -1,0 +1,23 @@
+{
+  "id": "tow_2b",
+  "name": "BGM-71F TOW-2B",
+  "kind": "heat",
+  "calibre_mm": 152,
+  "muzzle_velocity_mps": 200,
+  "drag": {
+    "model": "constant",
+    "k": 0.0
+  },
+  "damage": 700,
+  "penetration_mm": 400,
+  "guided": {
+    "speed_mps": 200,
+    "turn_g": 4,
+    "top_attack": true
+  },
+  "sources": [
+    "https://en.wikipedia.org/wiki/BGM-71_TOW",
+    "top attack: flies over the target and fires two explosively formed penetrators down into the roof",
+    "average speed: 3750 m in about 20 s; penetration of the downward penetrators: armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

@@ -65,6 +65,15 @@
         "m80": 2200
       },
       "tracer_every": 5
+    },
+    {
+      "kind": "missile",
+      "weapon": "tow_launcher",
+      "ammo_load": {
+        "tow_2b": 7
+      },
+      "tracer_every": 1,
+      "tracer_colour": "white"
     }
   ],
   "sensors": [
@@ -81,7 +90,7 @@
   "sources": [
     "https://en.wikipedia.org/wiki/M2_Bradley",
     "CE figures include Bradley reactive armour tiles (BRAT) on the hull; armour/penetration: rough open-source estimates, they vary widely",
-    "TOW missiles not modelled yet (guided missiles come later)",
-    "6 dismounts"
+    "6 dismounts",
+    "TOW-2B: 2 in the launcher, 5 stowed"
   ]
 }

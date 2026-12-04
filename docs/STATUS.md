@@ -12,8 +12,9 @@ built in-game, saved and reloaded.
 |---|---|
 | 1a. Order queues: routes, formations (line, column, wedge), completion conditions; scenario `orders`; Shift + right click | Done (`sim/orders.rs`) |
 | 1b. Troop carriers (M2A4 Bradley, BTR-82A) with mount and dismount | Done (`sim/carriers.rs`); M / U keys; `convoy_ambush` |
-| 1c. Guided missiles (TOW-2B, Kornet) and the Bradley's TOW | Next |
-| 2. Triggers, actions and flags; a timeline UI | |
+| 1c. Guided missiles (TOW-2B, Kornet) and the Bradley's TOW | Done (command guidance, top attack); `tanks_vs_kornets`, `bradleys_vs_tanks` |
+| 1d. Fire-control errors for vehicle guns (first-round hits at range) | Done: 0.35 mrad, 77 % first-round hits at 3 km |
+| 2. Triggers, actions and flags; a timeline UI | Next |
 | 3. Mixed mode ("scripted, then automatic"; "strict") | |
 | 4. Scenario save/load in the game; ORBAT templates (section, platoon, company) for both sides | |
 | 5. Editor UX: drag-place, rotate, copy/paste, undo/redo, area painting, route drawing, unit inspector | |
