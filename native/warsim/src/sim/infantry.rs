@@ -216,7 +216,10 @@ impl Sim {
             if next == Wound::Killed {
                 self.stats.killed += 1;
             }
-            self.events.push(super::Event::Killed { unit: u as u32 });
+            self.events.push(super::Event::Killed {
+                unit: u as u32,
+                how: 0,
+            });
             self.casualty(u);
         } else {
             self.stats.wounded += 1;

@@ -1,7 +1,7 @@
 {
   "id": "tank_duel_2km",
   "name": "Tank duel, head-on at 2 km",
-  "description": "One M1A2 SEPv3 and one T-90M facing each other at 2 km on level ground. M829A4 beats the T-90M's front; 3BM60 doesn't beat the Abrams' front.",
+  "description": "One M1A2 SEPv3 and one T-90M facing each other at 2 km on level ground. Both darts beat the other's hull front at this range (the turret fronts hold), so the first hit decides it; the T-90M's faster round gives it the edge from a simultaneous shot.",
   "map": {
     "kind": "flat",
     "size_m": 3000
@@ -34,11 +34,16 @@
   "expect": [
     {
       "metric": "blue_win_share",
-      "min": 0.9
+      "min": 0.1,
+      "max": 0.9
     },
     {
-      "metric": "blue_vehicle_losses",
-      "max": 0.1
+      "metric": "draw_share",
+      "max": 0.05
+    },
+    {
+      "metric": "hits",
+      "min": 1
     }
   ]
 }

@@ -1,0 +1,19 @@
+{
+  "id": "rpg_7v2",
+  "name": "RPG-7V2",
+  "class": "launcher",
+  "ammo": [
+    "pg_7vl"
+  ],
+  "rof_rpm": 4,
+  "burst": 1,
+  "cyclic_rpm": 60,
+  "magazine": 1,
+  "reload_s": 8,
+  "dispersion_mrad": 4.0,
+  "max_range_m": 300,
+  "sources": [
+    "https://en.wikipedia.org/wiki/RPG-7",
+    "effective range against moving targets ~200-300 m"
+  ]
+}

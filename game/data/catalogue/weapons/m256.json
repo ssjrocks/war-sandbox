@@ -3,7 +3,8 @@
   "name": "M256 120 mm smoothbore gun",
   "class": "tank_gun",
   "ammo": [
-    "m829a4"
+    "m829a4",
+    "m830a1"
   ],
   "rof_rpm": 8,
   "burst": 1,

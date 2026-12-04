@@ -176,7 +176,8 @@ impl Sim {
         let (o, t) = (&self.units[i], &self.units[target]);
         let range = ((t.pos[0] - o.pos[0]).powi(2) + (t.pos[2] - o.pos[2]).powi(2)).sqrt();
         let reach = self.reach(i, sight).max(1.0);
-        let mut rate = c.base_rate;
+        // A tank that lost its commander or sight spots more slowly.
+        let mut rate = c.base_rate * o.vehicle.sensor_factor;
         if self.types[t.ty].vehicle {
             rate *= c.vehicle_size;
         } else {
@@ -383,8 +384,8 @@ mod tests {
             "thermal does, at reduced reach"
         );
 
-        // An Abrams hit by a dart that doesn't get through (3BM60 at 1 km against its front) throws
-        // smoke between itself and the shooter.
+        // An Abrams hit by a dart that doesn't get through (3BM60 at 1 km against its turret front)
+        // throws smoke between itself and the shooter.
         let mut s = Sim::new(
             SimConfig::default(),
             Heightfield::flat(1501, 1501, 2.0, 0.0),
@@ -394,7 +395,7 @@ mod tests {
         let abrams = s.spawn("m1a2_sepv3", 0, 0.0, 0.0, -FRAC_PI_2).unwrap();
         quiet(&mut s, abrams);
         let dart = s.ammo_types().iter().position(|a| a.id == "3bm60").unwrap() as u16;
-        s.spawn_projectile([1000.0, 3.0, 0.0], [-1660.0, 0.0, 0.0], 1, dart, 0); // drops ~1.8 m over 1 km
+        s.spawn_projectile([1000.0, 3.8, 0.0], [-1660.0, 0.0, 0.0], 1, dart, 0); // drops ~1.8 m: turret
         for _ in 0..30 {
             s.step();
         }

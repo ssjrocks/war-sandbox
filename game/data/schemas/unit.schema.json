@@ -4,6 +4,11 @@
   "description": "A unit type: a soldier with a role, or a vehicle.",
   "type": "object",
   "properties": {
+    "ammo_stowage": {
+      "description": "Where a vehicle keeps its main-gun ammunition (what happens when it's hit).",
+      "$ref": "#/$defs/Stowage",
+      "default": "hull"
+    },
     "armour": {
       "anyOf": [
         {
@@ -114,27 +119,46 @@
   ],
   "$defs": {
     "Armour": {
-      "description": "Armour in mm RHA equivalent against kinetic penetrators, by facing.",
+      "description": "Armour by zone. The turret is everything above `hull_height_m` (metres above the ground).",
       "type": "object",
       "properties": {
-        "front_mm": {
+        "hull_front": {
+          "$ref": "#/$defs/Protection"
+        },
+        "hull_height_m": {
           "type": "number",
           "format": "float"
         },
-        "rear_mm": {
-          "type": "number",
-          "format": "float"
+        "hull_rear": {
+          "$ref": "#/$defs/Protection"
         },
-        "side_mm": {
-          "type": "number",
-          "format": "float"
+        "hull_side": {
+          "$ref": "#/$defs/Protection"
+        },
+        "roof": {
+          "description": "Top of hull and turret.",
+          "$ref": "#/$defs/Protection"
+        },
+        "turret_front": {
+          "$ref": "#/$defs/Protection"
+        },
+        "turret_rear": {
+          "$ref": "#/$defs/Protection"
+        },
+        "turret_side": {
+          "$ref": "#/$defs/Protection"
         }
       },
       "additionalProperties": false,
       "required": [
-        "front_mm",
-        "side_mm",
-        "rear_mm"
+        "hull_height_m",
+        "hull_front",
+        "hull_side",
+        "hull_rear",
+        "turret_front",
+        "turret_side",
+        "turret_rear",
+        "roof"
       ]
     },
     "Mobility": {
@@ -221,7 +245,31 @@
           "description": "A machine gun aligned with the main gun.",
           "type": "string",
           "const": "coax"
+        },
+        {
+          "description": "A soldier's second weapon (an anti-tank launcher).",
+          "type": "string",
+          "const": "secondary"
         }
+      ]
+    },
+    "Protection": {
+      "description": "Protection of one armour zone in mm of rolled homogeneous armour (RHA) equivalent: against\nkinetic penetrators (`ke`: APFSDS darts, high-explosive shells) and chemical-energy warheads\n(`ce`: HEAT shells and rockets), which composite and reactive armour stop differently.",
+      "type": "object",
+      "properties": {
+        "ce": {
+          "type": "number",
+          "format": "float"
+        },
+        "ke": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ke",
+        "ce"
       ]
     },
     "Sensor": {
@@ -239,6 +287,15 @@
           "type": "string",
           "const": "optics"
         }
+      ]
+    },
+    "Stowage": {
+      "description": "Main-gun ammunition stowage: a turret bustle behind blast doors with blow-out panels (the crew\nsurvives a detonation), an autoloader carousel under the turret, or racks in the hull.",
+      "type": "string",
+      "enum": [
+        "bustle",
+        "carousel",
+        "hull"
       ]
     },
     "TracerColour": {

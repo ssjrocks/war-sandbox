@@ -5,7 +5,11 @@
   "units": [
     {
       "unit": "us_rifleman",
-      "count": 30
+      "count": 24
+    },
+    {
+      "unit": "us_rifleman_at",
+      "count": 6
     },
     {
       "unit": "us_machine_gunner",
@@ -13,5 +17,5 @@
     }
   ],
   "frontage_m": 300,
-  "notes": "Three rifle squads plus a weapons squad; automatic riflemen counted as riflemen for now."
+  "notes": "Three rifle squads plus a weapons squad; automatic riflemen counted as riflemen for now; one AT4 per fire team."
 }

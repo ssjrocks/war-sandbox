@@ -10,9 +10,35 @@
   },
   "hp": 1000,
   "armour": {
-    "front_mm": 750,
-    "side_mm": 100,
-    "rear_mm": 40
+    "hull_height_m": 1.3,
+    "hull_front": {
+      "ke": 750,
+      "ce": 1100
+    },
+    "hull_side": {
+      "ke": 80,
+      "ce": 400
+    },
+    "hull_rear": {
+      "ke": 40,
+      "ce": 80
+    },
+    "turret_front": {
+      "ke": 850,
+      "ce": 1250
+    },
+    "turret_side": {
+      "ke": 250,
+      "ce": 500
+    },
+    "turret_rear": {
+      "ke": 60,
+      "ce": 120
+    },
+    "roof": {
+      "ke": 40,
+      "ce": 100
+    }
   },
   "crew": 3,
   "size_m": [
@@ -26,7 +52,9 @@
       "kind": "main",
       "weapon": "2a46m_5",
       "ammo_load": {
-        "3bm60": 43
+        "3bm60": 22,
+        "3bk31": 10,
+        "3of26": 11
       },
       "tracer_every": 1
     },
@@ -46,6 +74,7 @@
     "thermal"
   ],
   "smoke_salvos": 2,
+  "ammo_stowage": "carousel",
   "in_service": [
     2017,
     null
@@ -54,6 +83,8 @@
     "https://en.wikipedia.org/wiki/T-90",
     "armour/penetration: rough open-source estimates, they vary widely",
     "coax is a PKTM; modelled with the PKP's numbers",
-    "Sensors: Sosna-U gunner's sight (thermal); 902G smoke grenade launchers: https://en.wikipedia.org/wiki/T-90"
+    "Sensors: Sosna-U gunner's sight (thermal); 902G smoke grenade launchers: https://en.wikipedia.org/wiki/T-90",
+    "armour by zone (KE / CE, mm RHA): rough open-source estimates, they vary widely; T-90M figures include Relikt reactive armour",
+    "autoloader carousel under the turret (extra rounds in the turret bustle on the T-90M): https://en.wikipedia.org/wiki/T-90"
   ]
 }

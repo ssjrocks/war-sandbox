@@ -113,10 +113,26 @@ func handle(events: PackedFloat32Array) -> void:
 						_add(_smoke, pos, 1.5, 1.0, 4.0, Color(0.2, 0.2, 0.2, 0.6))
 					3:
 						_add(_light, pos, 0.08, 1.2 if big else 0.25, 0.2, Color(1.0, 0.95, 0.8, 1.0))
-			2:  # killed
-				if is_vehicle_unit.call(unit):
+			3:  # high-explosive burst: flash, a thrown-up column of earth, a lingering dust cloud
+				_add(_light, pos + Vector3(0, 1.0, 0), 0.15, 3.0, 9.0, Color(1.0, 0.75, 0.4, 1.0))
+				for k in 3:
+					var j := Vector3(_rng.randf_range(-1.5, 1.5), 0.0, _rng.randf_range(-1.5, 1.5))
+					_add(_smoke, pos + j + Vector3(0, 2.0 + 2.5 * k, 0), 3.0 + k, 2.5, 7.0,
+						Color(0.27, 0.22, 0.17, 0.95))
+				_add(_smoke, pos + Vector3(0, 2.0, 0), 9.0, 6.0, 16.0, Color(0.42, 0.37, 0.3, 0.7))
+				_flash.global_position = pos + Vector3(0, 2.0, 0)
+				_flash.light_energy = 12.0
+			2:  # out of action; for vehicles code 1 abandoned, 2 burning, 3 catastrophic
+				var how := int(events[i + 8])
+				if is_vehicle_unit.call(unit) and how >= 2:
 					_add(_light, pos + Vector3(0, 1.5, 0), 0.4, 6.0, 2.0, Color(1.0, 0.6, 0.25, 1.0))
 					add_fire(pos)
+				if how == 3:
+					# Ammunition detonation: a big flash and a column of dark smoke.
+					_add(_light, pos + Vector3(0, 3.0, 0), 0.6, 8.0, 18.0, Color(1.0, 0.7, 0.35, 1.0))
+					_add(_smoke, pos + Vector3(0, 6.0, 0), 12.0, 6.0, 22.0, Color(0.12, 0.11, 0.1, 0.75))
+					_flash.global_position = pos + Vector3(0, 3.0, 0)
+					_flash.light_energy = 20.0
 		i += 9
 
 

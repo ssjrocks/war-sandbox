@@ -39,12 +39,16 @@ pub struct Ammo {
     pub drag: Drag,
     /// Damage to an unarmoured target, or to a vehicle when it penetrates (vehicle hit points).
     pub damage: f32,
-    /// Penetration in mm of rolled homogeneous armour at the muzzle; 0 = can't hurt armour.
+    /// Penetration in mm RHA: for APFSDS and HE against the armour's `ke`, for HEAT against `ce`
+    /// (APFSDS at the muzzle; HEAT doesn't fall off with range). 0 = can't hurt armour.
     #[serde(default)]
     pub penetration_mm: f32,
-    /// Fraction of penetration lost per km of flight.
+    /// Fraction of penetration lost per km of flight (kinetic penetrators).
     #[serde(default)]
     pub penetration_loss_per_km: f32,
+    /// Blast and fragments where it bursts (high-explosive and multi-purpose rounds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blast: Option<Blast>,
     /// Public references for the numbers.
     pub sources: Vec<String>,
 }
@@ -69,6 +73,8 @@ pub enum WeaponClass {
     Rifle,
     MachineGun,
     TankGun,
+    /// Shoulder-fired anti-tank rocket or recoilless launcher.
+    Launcher,
 }
 
 /// A weapon. Fire is modelled as bursts: `burst` rounds at `cyclic_rpm`, averaging `rof_rpm`.
@@ -135,13 +141,38 @@ pub struct Mobility {
     pub offroad_kmh: f32,
 }
 
-/// Armour in mm RHA equivalent against kinetic penetrators, by facing.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
+/// Protection of one armour zone in mm of rolled homogeneous armour (RHA) equivalent: against
+/// kinetic penetrators (`ke`: APFSDS darts, high-explosive shells) and chemical-energy warheads
+/// (`ce`: HEAT shells and rockets), which composite and reactive armour stop differently.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Protection {
+    pub ke: f32,
+    pub ce: f32,
+}
+
+/// Armour by zone. The turret is everything above `hull_height_m` (metres above the ground).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Armour {
-    pub front_mm: f32,
-    pub side_mm: f32,
-    pub rear_mm: f32,
+    pub hull_height_m: f32,
+    pub hull_front: Protection,
+    pub hull_side: Protection,
+    pub hull_rear: Protection,
+    pub turret_front: Protection,
+    pub turret_side: Protection,
+    pub turret_rear: Protection,
+    /// Top of hull and turret.
+    pub roof: Protection,
+}
+
+/// What a high-explosive round does around its burst: inside `lethal_radius_m` most exposed
+/// soldiers are hit; fragments still reach out to `fragment_radius_m`, ever more thinly.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Blast {
+    pub lethal_radius_m: f32,
+    pub fragment_radius_m: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -153,6 +184,8 @@ pub enum MountKind {
     Main,
     /// A machine gun aligned with the main gun.
     Coax,
+    /// A soldier's second weapon (an anti-tank launcher).
+    Secondary,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -204,6 +237,9 @@ pub struct Unit {
     /// Salvos of smoke grenades a vehicle can fire to screen itself (0 = none).
     #[serde(default)]
     pub smoke_salvos: u32,
+    /// Where a vehicle keeps its main-gun ammunition (what happens when it's hit).
+    #[serde(default)]
+    pub ammo_stowage: Stowage,
     /// First and last year in service (null = still in service).
     pub in_service: [Option<i32>; 2],
     pub sources: Vec<String>,
@@ -217,6 +253,17 @@ pub enum Sensor {
     /// Magnified day sight (rifle scope, gunner's sight, binoculars).
     Optics,
     Thermal,
+}
+
+/// Main-gun ammunition stowage: a turret bustle behind blast doors with blow-out panels (the crew
+/// survives a detonation), an autoloader carousel under the turret, or racks in the hull.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Stowage {
+    Bustle,
+    Carousel,
+    #[default]
+    Hull,
 }
 
 fn eyes_only() -> Vec<Sensor> {

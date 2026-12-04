@@ -1,0 +1,21 @@
+{
+  "id": "3of26",
+  "name": "125 mm 3OF26 HE-FRAG",
+  "kind": "he_frag",
+  "calibre_mm": 125,
+  "muzzle_velocity_mps": 850,
+  "drag": {
+    "model": "constant",
+    "k": 0.0001
+  },
+  "damage": 300,
+  "penetration_mm": 40,
+  "blast": {
+    "lethal_radius_m": 12,
+    "fragment_radius_m": 40
+  },
+  "sources": [
+    "https://en.wikipedia.org/wiki/2A46_125_mm_gun",
+    "blast and fragment radii: rough estimates for a 3.4 kg filling"
+  ]
+}

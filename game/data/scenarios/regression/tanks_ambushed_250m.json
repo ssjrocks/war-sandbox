@@ -1,0 +1,48 @@
+{
+  "id": "tanks_ambushed_250m",
+  "name": "Two T-90M ambushed by a rifle platoon at 250 m",
+  "description": "The same fight at 250 m, inside the AT4s' range: the platoon can now knock out tanks, through the hull sides and rear, or by breaking tracks.",
+  "map": {
+    "kind": "flat",
+    "size_m": 2000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 600,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -125,
+        0
+      ],
+      "facing_deg": 90
+    },
+    {
+      "orbat": "ru_tank_section",
+      "team": 1,
+      "at": [
+        125,
+        0
+      ],
+      "facing_deg": 0
+    }
+  ],
+  "expect": [
+    {
+      "metric": "red_vehicle_losses",
+      "min": 0.05
+    },
+    {
+      "metric": "blue_losses",
+      "min": 8
+    },
+    {
+      "metric": "hits",
+      "min": 5
+    }
+  ]
+}

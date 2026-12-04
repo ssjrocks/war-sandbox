@@ -1,0 +1,46 @@
+{
+  "id": "ru_grenadier",
+  "name": "Grenadier with RPG-7V2 (Russian Ground Forces)",
+  "faction": "ru",
+  "class": "rifleman",
+  "mobility": {
+    "kind": "foot",
+    "road_kmh": 6,
+    "offroad_kmh": 5
+  },
+  "hp": 100,
+  "crew": 1,
+  "size_m": [
+    0.6,
+    1.8,
+    0.4
+  ],
+  "model": "soldier",
+  "mounts": [
+    {
+      "kind": "personal",
+      "weapon": "ak_12",
+      "ammo_load": {
+        "7n10": 240
+      }
+    },
+    {
+      "kind": "secondary",
+      "weapon": "rpg_7v2",
+      "ammo_load": {
+        "pg_7vl": 3
+      }
+    }
+  ],
+  "sensors": [
+    "eyes"
+  ],
+  "in_service": [
+    2018,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/AK-12",
+    "one grenadier with an RPG per motor rifle squad: https://en.wikipedia.org/wiki/Motor_rifle_squad"
+  ]
+}

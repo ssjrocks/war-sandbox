@@ -1,0 +1,19 @@
+{
+  "id": "at4",
+  "name": "AT4 (M136)",
+  "class": "launcher",
+  "ammo": [
+    "at4_heat"
+  ],
+  "rof_rpm": 2,
+  "burst": 1,
+  "cyclic_rpm": 60,
+  "magazine": 1,
+  "reload_s": 20,
+  "dispersion_mrad": 3.0,
+  "max_range_m": 300,
+  "sources": [
+    "https://en.wikipedia.org/wiki/AT4",
+    "single-shot and disposable: 'reload' stands for picking up the next one"
+  ]
+}

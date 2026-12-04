@@ -2,6 +2,60 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 5c, infantry anti-tank weapons and target lead
+
+- **Weapons**: AT4 (84 mm HEAT, 420 mm, 285 m/s, one per fire team: 6 per US platoon, one round each) and RPG-7V2 with
+  PG-7VL (93 mm HEAT, 500 mm, flat 250 m/s standing in for the boosted rocket; one grenadier per Russian squad,
+  3 rockets). New weapon class `launcher` (lay 2 s), mount kind `secondary`; launchers only engage vehicles.
+- **Lead**: every shot aims where the target will be after the round's time of flight (fire control fully, soldiers
+  70 %), from each unit's velocity over the last tick. Without it, a 250 m/s rocket misses a tank crossing at
+  12 m/s by ~10 m at 200 m.
+- **Effect**: against a T-90M side-on at 150 m an AT4 nearly always hits but gets through only on the hull side
+  (400 CE): its middle-of-target aim puts about half the hits on the turret side (500 CE). In the 250 m ambush
+  scenario the platoon knocks out a tank in ~20 % of runs before high explosive breaks it; at 800 m it can't reach.
+  The demo is now even (50/50).
+
+## 2026-12-04: Phase 2 step 5b, crew, components and kill states
+
+Code: `native/warsim/src/sim/damage.rs`. Vehicle hit points are gone: what a penetration does depends on what it hits.
+- **Internals** laid out from the vehicle's size: driver (front), engine (rear), commander, gunner (and loader with a
+  crew of four) in the turret, gun, gunner's sight, and ammunition by catalogue `ammo_stowage`: turret bustle with
+  blow-out panels (M1A2), autoloader carousel under the turret (T-90M), or hull racks.
+- **A penetration** hits parts on the penetrator's line (cos > 0.99: 90 %) or in a ~30° spall cone within 4.5 m
+  (60 % fading with distance).
+- **Results**: engine or driver → mobility kill (20 % engine fire); gun, or gunner and commander → firepower kill;
+  commander, gunner or sight lost → spotting × 0.5; loader lost → reloads × 2. Ammunition: carousel or hull 70 %
+  detonation, catastrophic (crew killed); bustle 50 % → vented, crew lives, vehicle out and burning. Low hits (under
+  0.7 m) on the hull front or side by anti-armour or HE rounds break a track 30-40 % of the time, penetrating or not.
+- **Bail-out** when burning, with two or more crew hit, when it can neither move nor fight, or 30 % after any crew
+  casualty. `Event::Killed` says how: 1 abandoned, 2 burning, 3 catastrophic (the game shows fire and the
+  detonation accordingly).
+- **Effect**: the 2 km tank duel is now 45/55 (not every penetration ends it); after an engine hit from behind most
+  crews bail out (fire risk, spall into the turret); the T-90M's carousel detonates on side hits at the turret ring,
+  the Abrams' bustle never kills its crew.
+
+## 2026-12-04: Phase 2 step 5a, armour zones, ammunition choice, high explosive
+
+Code: `native/warsim/src/sim/armour.rs`.
+- **Armour by zone and threat**: hull and turret × front/side/rear, plus roof; each zone has `ke` (darts, HE) and `ce`
+  (HEAT) protection, mm RHA. The turret is anything above `hull_height_m`. Values for the M1A2 SEPv3 and T-90M are
+  rough open-source estimates (they vary widely) with the hull front well below the turret front.
+- **Penetration**: APFSDS against `ke` with its range fall-off; HEAT against `ce` without; HE against `ke` with a
+  token 40 mm; all ÷ cos(impact angle), capped at 3×.
+- **Ammunition choice**: mounts carry several loads (`ammo_load` with several entries); each shot picks: against a
+  vehicle the dart if any, else the deepest penetrator; against soldiers HE (or HEAT-MP), else ball. New rounds:
+  M830A1 HEAT-MP (Abrams), 3BK31 tandem HEAT and 3OF26 HE-FRAG (T-90M). Mounts able to kill armour prefer it
+  (vehicles count as half the distance when choosing).
+- **High explosive**: bursts where it hits (ground or target). Soldiers within the fragment radius in sight of the
+  burst are hit with p = (lethal radius / distance)² × exposure (standing 1, crouching 0.5, prone 0.15, at most
+  0.95); everyone within three fragment radii is suppressed (up to +0.8). A first try with prone exposure 0.35 let two
+  T-90Ms cut a prone US platoon from 38 to 14 in 30 s.
+- **Lay time**: weapons start loaded; laying on a new target takes 0.6 s (rifle), 1 s (machine gun), 3 s (tank gun).
+  Before, the first shot waited a random part of a full reload cycle, which handed tank duels to the faster autoloader.
+- **Effect**: at 2 km both darts beat the other's hull front, so the duel goes to the first hit (T-90M ~70 %, its
+  round arrives ~0.1 s sooner from a simultaneous shot); two T-90Ms with HE break a rifle platoon without anti-tank
+  weapons in under a minute; the demo is a two-to-three-minute fight in which both sides lose heavily.
+
 ## 2026-12-04: Phase 2 step 4, sensors and detection
 
 Code: `native/warsim/src/sim/sensors.rs`; tuning in `SensorConfig`; daylight in `SimConfig::light` (scenario

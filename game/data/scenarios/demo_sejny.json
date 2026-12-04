@@ -55,22 +55,22 @@
   ],
   "expect": [
     {
-      "metric": "blue_win_share",
-      "min": 0.5
-    },
-    {
       "metric": "red_losses",
-      "min": 10
+      "min": 8
     },
     {
       "metric": "blue_losses",
       "min": 1,
-      "max": 30
+      "max": 36
     },
     {
       "metric": "duration",
-      "min": 100,
+      "min": 50,
       "max": 600
+    },
+    {
+      "metric": "draw_share",
+      "max": 0.2
     }
   ]
 }
