@@ -2,6 +2,32 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 4 step 2a, bare ground and a ground colour map
+
+Code: `tools/mapforge/ground.py`; colour maps in `game/tools/import_heightmap.gd`.
+- **Why**: the Copernicus DEM is a surface model, so forest canopy and roofs were part of the "ground". Woods stood
+  as flat-topped mesas, and trees and buildings placed on top would float.
+- **Bare ground**:
+  - Cells that aren't ground are WorldCover trees, OSM woods and OSM building footprints, widened by 4 m to catch
+    canopy edges: 31 % of suwalki_4km.
+  - They're filled from the open ground around them with a pull-push pyramid, relaxed at every level so the coarse
+    cells don't show as steps, then smoothed. The result is never above the surface it came from.
+  - The first version relaxed only at the end; it left flat square blocks under the big forest.
+  - The original surface stays in `build/cache/dsm/`, so the step can run again. `meta.json`'s check points now
+    give the ground's height (the terrain import compares against them).
+- **Canopy**: `canopy.u8` keeps what was taken off, in quarter metres: 9.2 m on average under trees, up to 37 m. It's
+  for line of sight through woods (step 3).
+  - Single houses barely show in a 30 m model (0.3 m on average), so buildings will need their own footprints and
+    heights.
+- **Colour map**: `colour.png`, one RGBA tint per height sample, becomes Terrain3D's colour map at import.
+  - Grass is white (the texture's own look). Fields are yellower, forest floor darker, built-up greyer and water
+    blue.
+  - Paved and dirt roads and water are drawn on top, with a little grain.
+  - The in-game credits now name WorldCover and OpenStreetMap, and the manifest lists the new files with their
+    sources.
+- **Effect on battles**: the demo is fought on open ground and stays within its ranges. Until the sim knows woods
+  (step 3), canopy no longer blocks line of sight.
+
 ## 2026-12-04: Phase 4 step 1, mapforge land cover and OpenStreetMap features
 
 Code: `tools/mapforge/map_features.py`, preview and check `preview_features.py`, offline tests `test_map_features.py`.

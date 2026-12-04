@@ -7,6 +7,8 @@ extends SceneTree
 ##
 ## Writes <out>/terrain/ (Terrain3D regions) plus copies of meta.json and heights.f32 (the sim
 ## loads the same heights), then checks Terrain3D's heights against mapforge's check points.
+## A colour.png beside the heights (mapforge's ground.py) becomes the terrain's colour map. --in and
+## --out may be the same folder (re-importing a map in place).
 
 
 func _initialize() -> void:
@@ -54,13 +56,22 @@ func _run() -> void:
 	var images: Array[Image] = []
 	images.resize(Terrain3DRegion.TYPE_MAX)
 	images[Terrain3DRegion.TYPE_HEIGHT] = img
+	var colour_path := src.path_join("colour.png")
+	if FileAccess.file_exists(colour_path):
+		var colour := Image.load_from_file(colour_path)
+		if colour == null or colour.get_width() != w or colour.get_height() != d:
+			_fail("colour.png must be %d x %d" % [w, d])
+			return
+		colour.convert(Image.FORMAT_RGBA8)
+		images[Terrain3DRegion.TYPE_COLOR] = colour
 	terrain.data.import_images(images, Vector3(float(meta["origin_x"]), 0.0, float(meta["origin_z"])), 0.0, 1.0)
 
 	var out_abs := ProjectSettings.globalize_path(out)
 	DirAccess.make_dir_recursive_absolute(out_abs.path_join("terrain"))
 	terrain.data.save_directory(out.path_join("terrain"))
-	for f in ["meta.json", "heights.f32"]:
-		DirAccess.copy_absolute(src.path_join(f), out_abs.path_join(f))
+	if src.simplify_path() != out_abs.simplify_path():
+		for f in ["meta.json", "heights.f32"]:
+			DirAccess.copy_absolute(src.path_join(f), out_abs.path_join(f))
 
 	var worst := 0.0
 	for c in meta["checks"]:

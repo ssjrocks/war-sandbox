@@ -11,7 +11,7 @@ Russia battle runs on it.
 | Phase 4 step | State |
 |---|---|
 | 1. mapforge: fetch, process, package, with attribution | Done for land cover and OSM features (`tools/mapforge/map_features.py`); suwalki_4km has them |
-| 2. Godot map loader: land-cover splat textures, vegetation, roads, water, buildings, walls, fences, power lines, bridges | Next |
+| 2. Godot map loader: land-cover splat textures, vegetation, roads, water, buildings, walls, fences, power lines, bridges | In progress: bare ground and colour map done (`ground.py`); trees and buildings next |
 | 3. Sim map data: line of sight through buildings and forest, road graph and pathfinding, cover points | |
 | 4. Far terrain from a low-resolution DEM; optional 3D Tiles globe | |
 | 5. First real maps: an 8 × 8 km rural box in the Suwałki Gap, then a town map | |
@@ -133,6 +133,9 @@ godot --headless --path game --script res://tools/import_heightmap.gd -- \
 tools/mapforge/.venv/bin/python -I tools/mapforge/map_features.py --map game/assets/maps/suwalki_4km   # land cover + OSM
 tools/mapforge/.venv/bin/python -I tools/mapforge/preview_features.py --map game/assets/maps/suwalki_4km \
     --out build/maps/suwalki_4km_features.png                                  # check it lines up
+tools/mapforge/.venv/bin/python -I tools/mapforge/ground.py --map game/assets/maps/suwalki_4km   # bare ground, canopy, colours
+godot --headless --path game --script res://tools/import_heightmap.gd -- \
+    --in=assets/maps/suwalki_4km --out=res://assets/maps/suwalki_4km          # re-import the terrain in place
 ```
 
 Spike D's models and animation (Blender extension MPFB 2.0.18 must be installed for the soldier:
