@@ -1,0 +1,21 @@
+{
+  "id": "3uof8",
+  "name": "30 mm 3UOF8 HEI",
+  "kind": "he_frag",
+  "calibre_mm": 30,
+  "muzzle_velocity_mps": 960,
+  "drag": {
+    "model": "constant",
+    "k": 0.00025
+  },
+  "damage": 90,
+  "penetration_mm": 5,
+  "blast": {
+    "lethal_radius_m": 2.5,
+    "fragment_radius_m": 10
+  },
+  "sources": [
+    "https://en.wikipedia.org/wiki/30_%C3%97_165_mm",
+    "blast and fragment radii: rough estimates for a 49 g filling"
+  ]
+}

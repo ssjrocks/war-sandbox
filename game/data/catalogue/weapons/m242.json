@@ -1,0 +1,20 @@
+{
+  "id": "m242",
+  "name": "M242 Bushmaster 25 mm chain gun",
+  "class": "autocannon",
+  "ammo": [
+    "m919",
+    "m792"
+  ],
+  "rof_rpm": 90,
+  "burst": 3,
+  "cyclic_rpm": 200,
+  "magazine": 300,
+  "reload_s": 180,
+  "dispersion_mrad": 0.5,
+  "max_range_m": 2500,
+  "sources": [
+    "https://en.wikipedia.org/wiki/M242_Bushmaster",
+    "dual feed; 300 ready rounds, the rest stowed (refilling the ready boxes stands for the reload)"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "3ubr8",
+  "name": "30 mm 3UBR8 APDS-T",
+  "kind": "apfsds",
+  "calibre_mm": 30,
+  "muzzle_velocity_mps": 1120,
+  "drag": {
+    "model": "constant",
+    "k": 0.00015
+  },
+  "damage": 150,
+  "penetration_mm": 55,
+  "penetration_loss_per_km": 0.15,
+  "sources": [
+    "https://en.wikipedia.org/wiki/2A72",
+    "https://en.wikipedia.org/wiki/30_%C3%97_165_mm",
+    "APDS, counted with fin-stabilised darts as a kinetic penetrator",
+    "armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

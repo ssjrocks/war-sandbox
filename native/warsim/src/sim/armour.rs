@@ -103,7 +103,7 @@ impl Sim {
         let kind = if pen > 0.0 && pen >= effective {
             self.stats.penetrations += 1;
             let dir = [vel[0] / speed, vel[1] / speed, vel[2] / speed];
-            self.penetrated(u, at, dir);
+            self.penetrated(u, at, dir, pen / effective.max(1.0));
             ImpactKind::Penetration
         } else {
             self.stats.non_penetrations += 1;

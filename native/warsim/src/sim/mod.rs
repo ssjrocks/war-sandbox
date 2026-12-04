@@ -25,6 +25,7 @@ type Face = (u8, [f32; 3]);
 const TARGET_CANDIDATES: usize = 4;
 
 mod armour;
+mod carriers;
 pub mod damage;
 mod group_ai;
 mod infantry;
@@ -180,6 +181,8 @@ pub struct UnitType {
     pub sensors: Vec<crate::catalogue::Sensor>,
     pub smoke_salvos: u32,
     pub crew: u32,
+    /// Seats for soldiers carried.
+    pub passengers: u32,
     pub ammo_stowage: crate::catalogue::Stowage,
     /// Crew and components inside (vehicles), in local coordinates.
     pub internals: Vec<(damage::Part, [f32; 3])>,
@@ -197,6 +200,8 @@ pub enum Order {
     Advance,
     /// Keep to the slot its group's script gives it (a formation on the move).
     FollowGroup,
+    /// Walk to this carrier and get in.
+    Board { carrier: u32 },
 }
 
 #[derive(Clone, Debug)]
@@ -267,6 +272,13 @@ pub struct Unit {
     pub script: Script,
     /// Given orders of its own: its group's script no longer moves it.
     pub detached: bool,
+    /// The carrier it rides in (hidden, can't fire or be hit, moves with it).
+    pub aboard: Option<u32>,
+    /// Soldiers riding in this vehicle.
+    pub riders: Vec<u32>,
+    /// Letting its riders out (one every `carriers::EXIT_EVERY` s once stopped).
+    pub unloading: bool,
+    unload_in: f32,
     pub mounts: Vec<MountState>,
 }
 
@@ -341,7 +353,8 @@ impl Grid {
 
     fn rebuild(&mut self, units: &[Unit]) {
         self.start.iter_mut().for_each(|s| *s = 0);
-        for u in units.iter().filter(|u| u.alive) {
+        // Riders are inside their carriers: nothing can see, hit or blast them there.
+        for u in units.iter().filter(|u| u.alive && u.aboard.is_none()) {
             let (ix, iz) = self.cell_of(u.pos[0], u.pos[2]);
             self.start[iz * self.nx + ix + 1] += 1;
         }
@@ -350,7 +363,11 @@ impl Grid {
         }
         self.items.resize(*self.start.last().unwrap() as usize, 0);
         let mut fill = self.start.clone();
-        for (i, u) in units.iter().enumerate().filter(|(_, u)| u.alive) {
+        for (i, u) in units
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| u.alive && u.aboard.is_none())
+        {
             let (ix, iz) = self.cell_of(u.pos[0], u.pos[2]);
             let c = iz * self.nx + ix;
             self.items[fill[c] as usize] = i as u32;
@@ -534,6 +551,7 @@ impl Sim {
                     WeaponClass::MachineGun => 1.0,
                     WeaponClass::TankGun => 3.0,
                     WeaponClass::Launcher => 2.0,
+                    WeaponClass::Autocannon => 1.5,
                 },
             })
             .collect();
@@ -579,6 +597,7 @@ impl Sim {
                 sensors: u.sensors.clone(),
                 smoke_salvos: u.smoke_salvos,
                 crew: u.crew,
+                passengers: u.passengers,
                 ammo_stowage: u.ammo_stowage,
                 internals: if vehicle {
                     damage::internals(
@@ -586,6 +605,7 @@ impl Sim {
                         u.armour.unwrap_or_default().hull_height_m,
                         u.crew,
                         u.ammo_stowage,
+                        u.passengers,
                     )
                 } else {
                     Vec::new()
@@ -737,6 +757,10 @@ impl Sim {
             order: Order::Hold,
             script: Script::default(),
             detached: false,
+            aboard: None,
+            riders: Vec::new(),
+            unloading: false,
+            unload_in: 0.0,
             mounts,
         });
         let g = &mut self.groups[group as usize];
@@ -846,6 +870,7 @@ impl Sim {
         self.update_targets();
         self.update_infantry();
         self.update_scripts();
+        self.update_carriers();
         self.update_groups();
         let before: Vec<[f32; 3]> = self.units.iter().map(|u| u.pos).collect();
         self.move_units();
@@ -918,7 +943,10 @@ impl Sim {
         let now = self.time;
         let fresh = self.cfg.sensors.scan_interval as f64 * 1.5;
         for i in 0..self.units.len() {
-            if !self.units[i].alive || self.broken(self.units[i].group) {
+            if !self.units[i].alive
+                || self.broken(self.units[i].group)
+                || self.units[i].aboard.is_some()
+            {
                 continue;
             }
             let ty = self.units[i].ty;
@@ -956,6 +984,7 @@ impl Sim {
                     let vehicle = self.types[other.ty].vehicle;
                     if now - c.seen > fresh
                         || !other.alive
+                        || other.aboard.is_some()
                         || (vehicle && !can_vehicle)
                         || (!vehicle && !can_soft)
                     {
@@ -1032,6 +1061,15 @@ impl Sim {
             if !self.units[i].alive {
                 continue;
             }
+            if let Some(c) = self.units[i].aboard {
+                // Riding: wherever the carrier goes.
+                let (p, h) = (self.units[c as usize].pos, self.units[c as usize].heading);
+                let u = &mut self.units[i];
+                u.pos = p;
+                u.heading = h;
+                u.moving = false;
+                continue;
+            }
             let ty = &self.types[self.units[i].ty];
             let soldier = !ty.vehicle;
             if ty.vehicle && self.units[i].vehicle.mobility_kill {
@@ -1086,6 +1124,19 @@ impl Sim {
             } else {
                 match u.order {
                     Order::Hold => (None, 0.0),
+                    Order::Board { carrier } => {
+                        // Head for the carrier's back door (getting in happens in update_carriers).
+                        let c = &self.units[carrier as usize];
+                        crouch = suppressed;
+                        if !pinned {
+                            speed = inf.run_speed;
+                        }
+                        if pinned {
+                            (None, 0.0)
+                        } else {
+                            (Some([c.pos[0], c.pos[2]]), 2.0)
+                        }
+                    }
                     Order::FollowGroup => match u.plan_goal {
                         // Walk with the formation's slot; a tiny arrival radius keeps it walking
                         // instead of stop-start, as the slot moves a few centimetres a tick. Soldiers
@@ -1225,7 +1276,10 @@ impl Sim {
     fn fire_mounts(&mut self) {
         let dt = self.cfg.tick;
         for i in 0..self.units.len() {
-            if !self.units[i].alive || self.broken(self.units[i].group) {
+            if !self.units[i].alive
+                || self.broken(self.units[i].group)
+                || self.units[i].aboard.is_some()
+            {
                 continue;
             }
             // Pinned soldiers keep their heads down; suppressed ones fire less often.

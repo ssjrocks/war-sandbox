@@ -1,0 +1,13 @@
+{
+  "id": "us_mech_platoon_vehicles",
+  "name": "US mechanised platoon, vehicles (4 M2A4)",
+  "faction": "nato",
+  "units": [
+    {
+      "unit": "m2a4_bradley",
+      "count": 4
+    }
+  ],
+  "frontage_m": 200,
+  "notes": "Carries us_mech_platoon_dismounts (6 seats each)."
+}

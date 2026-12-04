@@ -1,0 +1,20 @@
+{
+  "id": "2a72",
+  "name": "2A72 30 mm autocannon",
+  "class": "autocannon",
+  "ammo": [
+    "3ubr8",
+    "3uof8"
+  ],
+  "rof_rpm": 120,
+  "burst": 4,
+  "cyclic_rpm": 330,
+  "magazine": 300,
+  "reload_s": 180,
+  "dispersion_mrad": 0.8,
+  "max_range_m": 2000,
+  "sources": [
+    "https://en.wikipedia.org/wiki/2A72",
+    "dual feed"
+  ]
+}

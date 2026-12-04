@@ -1,0 +1,21 @@
+{
+  "id": "ru_btr_platoon_dismounts",
+  "name": "Russian motor rifle platoon, BTR dismounts (simplified)",
+  "faction": "ru",
+  "units": [
+    {
+      "unit": "ru_rifleman",
+      "count": 15
+    },
+    {
+      "unit": "ru_grenadier",
+      "count": 3
+    },
+    {
+      "unit": "ru_machine_gunner",
+      "count": 3
+    }
+  ],
+  "frontage_m": 180,
+  "notes": "Three squads of seven, each with a machine gunner and an RPG grenadier; fits the three BTR-82As of ru_btr_platoon_vehicles."
+}

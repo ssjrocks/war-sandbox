@@ -1,0 +1,21 @@
+{
+  "id": "us_mech_platoon_dismounts",
+  "name": "US mechanised platoon, dismounts (simplified)",
+  "faction": "nato",
+  "units": [
+    {
+      "unit": "us_rifleman",
+      "count": 15
+    },
+    {
+      "unit": "us_rifleman_at",
+      "count": 3
+    },
+    {
+      "unit": "us_machine_gunner",
+      "count": 6
+    }
+  ],
+  "frontage_m": 180,
+  "notes": "Three squads of eight, each with two machine gunners and an AT4; fits the four Bradleys of us_mech_platoon_vehicles."
+}

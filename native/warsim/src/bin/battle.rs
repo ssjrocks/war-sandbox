@@ -62,6 +62,7 @@ fn run(
     }
     if trace.is_some() {
         print_trace(&sim);
+        println!("  {:?}", sim.stats());
     }
     let alive = [sim.alive_count(0), sim.alive_count(1)];
     let fighting = [sim.fighting_count(0), sim.fighting_count(1)];

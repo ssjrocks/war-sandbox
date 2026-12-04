@@ -4,7 +4,9 @@ extends Node3D
 ## Mouse and keyboard command of units.
 ##   Left click: select (Shift adds) · left drag: box select · right click: move, keeping the
 ##   selection's formation (Shift: add a waypoint after the ones queued) · H: hold · G: advance toward
-##   the enemy · Esc: deselect / stop placing. Selected units show the route they still have to go.
+##   the enemy · M: soldiers get into the nearest carrier · U: carriers let their riders out ·
+##   Esc: deselect / stop placing. Selected units show the route they still have to go. Soldiers riding
+##   in a carrier can't be selected.
 ## Placing: after a palette pick, left click puts the unit or formation down (Shift keeps placing),
 ## right click or Esc stops.
 
@@ -154,6 +156,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				sim.order_hold(_alive_selected())
 			KEY_G:
 				sim.order_advance(_alive_selected())
+			KEY_M:
+				sim.order_mount(_alive_selected())
+			KEY_U:
+				sim.order_unload(_alive_selected())
 			KEY_ESCAPE:
 				if not placing.is_empty():
 					stop_placing()
@@ -161,8 +167,18 @@ func _unhandled_input(e: InputEvent) -> void:
 					_set_selection(PackedInt32Array())
 
 
-func _alive_selected() -> PackedInt32Array:
+## 1 for units that can be selected: in action and not riding inside a carrier.
+func _present() -> PackedByteArray:
 	var alive: PackedByteArray = sim.unit_alive()
+	var aboard: PackedByteArray = sim.unit_aboard()
+	for i in alive.size():
+		if i < aboard.size() and aboard[i] == 1:
+			alive[i] = 0
+	return alive
+
+
+func _alive_selected() -> PackedInt32Array:
+	var alive := _present()
 	var out := PackedInt32Array()
 	for i in selected:
 		if i < alive.size() and alive[i] == 1:
@@ -177,7 +193,7 @@ func _set_selection(ids: PackedInt32Array) -> void:
 
 func _click_select(screen: Vector2, additive: bool) -> void:
 	var pos: PackedVector3Array = sim.unit_positions()
-	var alive: PackedByteArray = sim.unit_alive()
+	var alive := _present()
 	var best := -1
 	var best_d := PICK_PX
 	for i in pos.size():
@@ -195,7 +211,7 @@ func _click_select(screen: Vector2, additive: bool) -> void:
 
 func _box_select(rect: Rect2, additive: bool) -> void:
 	var pos: PackedVector3Array = sim.unit_positions()
-	var alive: PackedByteArray = sim.unit_alive()
+	var alive := _present()
 	var ids := selected.duplicate() if additive else PackedInt32Array()
 	for i in pos.size():
 		if alive[i] == 1 and not camera.is_position_behind(pos[i]) \

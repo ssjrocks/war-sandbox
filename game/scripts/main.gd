@@ -194,7 +194,13 @@ func _process(delta: float) -> void:
 	ui.set_clock(float(s["time"]))
 	if ui._roe_panel.visible:
 		var ids: PackedInt32Array = cmd._alive_selected()
-		ui.set_activity(sim.unit_activity(ids[0]) if not ids.is_empty() else "")
+		var doing := ""
+		if not ids.is_empty():
+			doing = sim.unit_activity(ids[0])
+			var load: Dictionary = sim.unit_load(ids[0])
+			if int(load.get("seats", 0)) > 0:
+				doing += " · %d of %d seats taken" % [int(load["riders"]), int(load["seats"])]
+		ui.set_activity(doing)
 	ui.set_status("%s · %s · rounds in the air %d · sim %.2f ms · %d FPS%s" % [
 		_side_status("Blue", 0), _side_status("Red", 1), sim.projectile_count(),
 		float(s["last_step_usec"]) / 1000.0, Engine.get_frames_per_second(),

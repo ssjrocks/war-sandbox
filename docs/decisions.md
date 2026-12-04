@@ -2,6 +2,42 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 1b, troop carriers
+
+Code: `native/warsim/src/sim/carriers.rs`, `mount` / `dismount` in `sim/orders.rs`; catalogue `m2a4_bradley`,
+`btr_82a`, `m242`, `2a72` and their ammunition; ORBATs `us_mech_platoon_*`, `ru_btr_platoon_*`.
+- **Carriers**: unit classes `ifv` and `apc` with `passengers` seats (Bradley 6, BTR-82A 7), autocannons (new weapon
+  class, 1.5 s lay) firing darts at vehicles and high explosive at infantry. The Bradley's TOW waits for guided
+  missiles. Armour is rough open-source estimates: the Bradley with its reactive tiles shrugs off RPGs from the
+  front, the BTR stops rifle fire and little else.
+- **Riding**: a rider is hidden, can't fire, be seen, be hit or be caught in a blast (riders are left out of the
+  spatial grid), and moves with its carrier. Getting in: within half a length plus 3 m of a carrier going under
+  1 m/s. Getting out: one soldier every 0.5 s once stopped, behind the vehicle in rows of three. An immobilised
+  carrier unloads.
+- **Damage**:
+  - Carriers have a troop compartment at the back, engine at the front.
+  - Spall into the compartment wounds each rider with a 40 % chance, and sets fuel alight 25 % of the time.
+  - A knocked-out carrier lets its riders bail out (each 25 % hurt, all heavily suppressed); a catastrophic kill
+    kills them all.
+- **Overmatch**: spall now scales with how far a penetration exceeds the armour: reach 4.5 to 7.5 m, cone 30° to
+  45°. Before, an 84 mm shaped charge through a BTR's 10 mm side did no more than a dart barely through a tank's
+  front, so AT4 hits almost never stopped a BTR (0.2 kills per run). Now it's 1.1 per run. Tank side and rear hits
+  got deadlier too; the tank duel is unchanged (frontal hits), and the demo now leans further to Red (85 %).
+- **Scripts**: forces get a `name` and `mounted_in` (start inside the named force's carriers, filled in turn; an
+  error if they don't fit).
+  - `mount` sends each soldier to the nearest named carrier with a seat left.
+  - `dismount` on a carrier group stops it and empties it; on a rider group, it gets them out.
+  - A group with members still riding waits with its script. The first version started the riders' move as soon as
+    the first man was out, so only he and the next two out moved.
+- **Regression**: `convoy_ambush`. Three BTRs with their squads drive into a US platoon holding fire to 250 m, 150 m
+  from the track.
+  - The platoon opens up at about 80 s and knocks out about one BTR per run.
+  - The convoy stops, unloads and wins: on open ground the 30 mm high explosive breaks the platoon within half a
+    minute. Cover comes with real maps (Phase 4).
+- **Game**: stand-in models `ifv_generic` and `apc_generic` (`standin_vehicle.py --wheeled` for 8x8s). M sends
+  selected soldiers into the nearest carrier with a seat, U unloads selected carriers. Riders can't be selected and
+  aren't drawn. The panel shows a carrier's seats taken.
+
 ## 2026-12-04: Phase 3 step 1a, order queues
 
 Code: `native/warsim/src/sim/orders.rs`; scenario `orders`; Shift + right click in the game.

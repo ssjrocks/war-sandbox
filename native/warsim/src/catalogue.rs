@@ -75,6 +75,8 @@ pub enum WeaponClass {
     TankGun,
     /// Shoulder-fired anti-tank rocket or recoilless launcher.
     Launcher,
+    /// A vehicle's 20-40 mm cannon (bursts of darts or high explosive).
+    Autocannon,
 }
 
 /// A weapon. Fire is modelled as bursts: `burst` rounds at `cyclic_rpm`, averaging `rof_rpm`.
@@ -117,11 +119,15 @@ pub enum UnitClass {
     Rifleman,
     MachineGunner,
     Mbt,
+    /// Infantry fighting vehicle: carries a squad and fights alongside it (autocannon, missiles).
+    Ifv,
+    /// Armoured personnel carrier: carries a squad, lighter armed and armoured.
+    Apc,
 }
 
 impl UnitClass {
     pub fn is_vehicle(self) -> bool {
-        matches!(self, UnitClass::Mbt)
+        matches!(self, UnitClass::Mbt | UnitClass::Ifv | UnitClass::Apc)
     }
 }
 
@@ -226,6 +232,9 @@ pub struct Unit {
     #[serde(default)]
     pub armour: Option<Armour>,
     pub crew: u32,
+    /// Seats for soldiers carried (troop carriers).
+    #[serde(default)]
+    pub passengers: u32,
     /// Width, height, length in metres (the hit volume).
     pub size_m: [f32; 3],
     /// Model id under game/assets/models/ (stand-ins until real models exist).

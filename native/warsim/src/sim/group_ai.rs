@@ -79,6 +79,10 @@ pub enum Activity {
     PullingBack,
     /// Broken, running for the rally point.
     Running,
+    /// Riding in a carrier.
+    Mounted,
+    /// Walking to its carrier to get in.
+    Boarding,
 }
 
 impl Activity {
@@ -96,6 +100,8 @@ impl Activity {
             Activity::Pinned => "pinned down",
             Activity::PullingBack => "pulling back",
             Activity::Running => "running (broken)",
+            Activity::Mounted => "mounted",
+            Activity::Boarding => "getting in",
         }
     }
 }
@@ -122,7 +128,10 @@ impl Sim {
                 .members
                 .iter()
                 .map(|m| *m as usize)
-                .filter(|m| self.units[*m].alive && self.units[*m].order == Order::Advance)
+                .filter(|m| {
+                    let u = &self.units[*m];
+                    u.alive && u.order == Order::Advance && u.aboard.is_none()
+                })
                 .collect();
             let group = &self.groups[g];
             if members.len() < 2 || group.state == Morale::Broken || group.withdrawn {
@@ -298,6 +307,9 @@ impl Sim {
         }
         let group = self.groups.get(u.group as usize);
         let soldier = !self.types[u.ty].vehicle;
+        if u.aboard.is_some() {
+            return Activity::Mounted;
+        }
         if group.is_some_and(|g| g.state == Morale::Broken) {
             return Activity::Running;
         }
@@ -318,6 +330,7 @@ impl Sim {
             }
             Order::MoveTo { .. } => Activity::Moving,
             Order::FollowGroup => Activity::Marching,
+            Order::Board { .. } => Activity::Boarding,
             Order::Advance => match group.filter(|_| u.in_plan).map(|g| g.advance.tactic) {
                 Some(Tactic::Travelling) => Activity::Advancing,
                 Some(Tactic::Bounding) if u.plan_goal.is_some() => Activity::Rushing,

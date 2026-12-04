@@ -1,0 +1,13 @@
+{
+  "id": "ru_btr_platoon_vehicles",
+  "name": "Russian motor rifle platoon, vehicles (3 BTR-82A)",
+  "faction": "ru",
+  "units": [
+    {
+      "unit": "btr_82a",
+      "count": 3
+    }
+  ],
+  "frontage_m": 180,
+  "notes": "Carries ru_btr_platoon_dismounts (7 seats each)."
+}

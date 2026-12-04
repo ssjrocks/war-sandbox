@@ -1,0 +1,87 @@
+{
+  "id": "m2a4_bradley",
+  "name": "M2A4 Bradley",
+  "faction": "nato",
+  "class": "ifv",
+  "mobility": {
+    "kind": "tracked",
+    "road_kmh": 56,
+    "offroad_kmh": 35
+  },
+  "hp": 600,
+  "armour": {
+    "hull_height_m": 1.75,
+    "hull_front": {
+      "ke": 45,
+      "ce": 300
+    },
+    "hull_side": {
+      "ke": 30,
+      "ce": 250
+    },
+    "hull_rear": {
+      "ke": 20,
+      "ce": 40
+    },
+    "turret_front": {
+      "ke": 45,
+      "ce": 120
+    },
+    "turret_side": {
+      "ke": 30,
+      "ce": 80
+    },
+    "turret_rear": {
+      "ke": 20,
+      "ce": 40
+    },
+    "roof": {
+      "ke": 15,
+      "ce": 20
+    }
+  },
+  "crew": 3,
+  "passengers": 6,
+  "size_m": [
+    3.6,
+    3.4,
+    6.6
+  ],
+  "model": "ifv_generic",
+  "mounts": [
+    {
+      "kind": "main",
+      "weapon": "m242",
+      "ammo_load": {
+        "m919": 200,
+        "m792": 700
+      },
+      "tracer_every": 1
+    },
+    {
+      "kind": "coax",
+      "weapon": "m240b",
+      "ammo_load": {
+        "m80": 2200
+      },
+      "tracer_every": 5
+    }
+  ],
+  "sensors": [
+    "eyes",
+    "optics",
+    "thermal"
+  ],
+  "smoke_salvos": 2,
+  "ammo_stowage": "hull",
+  "in_service": [
+    2022,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/M2_Bradley",
+    "CE figures include Bradley reactive armour tiles (BRAT) on the hull; armour/penetration: rough open-source estimates, they vary widely",
+    "TOW missiles not modelled yet (guided missiles come later)",
+    "6 dismounts"
+  ]
+}

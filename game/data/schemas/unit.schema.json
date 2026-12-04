@@ -68,6 +68,13 @@
     "name": {
       "type": "string"
     },
+    "passengers": {
+      "description": "Seats for soldiers carried (troop carriers).",
+      "type": "integer",
+      "format": "uint32",
+      "default": 0,
+      "minimum": 0
+    },
     "sensors": {
       "description": "What the unit sees with (default: eyes only).",
       "type": "array",
@@ -307,11 +314,25 @@
       ]
     },
     "UnitClass": {
-      "type": "string",
-      "enum": [
-        "rifleman",
-        "machine_gunner",
-        "mbt"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "rifleman",
+            "machine_gunner",
+            "mbt"
+          ]
+        },
+        {
+          "description": "Infantry fighting vehicle: carries a squad and fights alongside it (autocannon, missiles).",
+          "type": "string",
+          "const": "ifv"
+        },
+        {
+          "description": "Armoured personnel carrier: carries a squad, lighter armed and armoured.",
+          "type": "string",
+          "const": "apc"
+        }
       ]
     }
   }

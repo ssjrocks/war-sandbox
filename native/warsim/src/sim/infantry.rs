@@ -71,6 +71,8 @@ pub struct Group {
     pub advance: super::Advance,
     /// Its order queue (from the scenario or the editor).
     pub script: super::Script,
+    /// A name scripts can refer to (a scenario force's `name`; empty if none).
+    pub name: String,
 }
 
 /// Eye height, aim point height and hit radius by stance (metres).
@@ -194,6 +196,7 @@ impl Sim {
             withdrawn: false,
             advance: super::Advance::default(),
             script: super::Script::default(),
+            name: String::new(),
         });
         (self.groups.len() - 1) as u32
     }

@@ -1,0 +1,89 @@
+{
+  "id": "btr_82a",
+  "name": "BTR-82A",
+  "faction": "ru",
+  "class": "apc",
+  "mobility": {
+    "kind": "wheeled",
+    "road_kmh": 100,
+    "offroad_kmh": 40
+  },
+  "hp": 500,
+  "armour": {
+    "hull_height_m": 2.1,
+    "hull_front": {
+      "ke": 15,
+      "ce": 15
+    },
+    "hull_side": {
+      "ke": 10,
+      "ce": 10
+    },
+    "hull_rear": {
+      "ke": 8,
+      "ce": 8
+    },
+    "turret_front": {
+      "ke": 10,
+      "ce": 10
+    },
+    "turret_side": {
+      "ke": 8,
+      "ce": 8
+    },
+    "turret_rear": {
+      "ke": 8,
+      "ce": 8
+    },
+    "roof": {
+      "ke": 7,
+      "ce": 7
+    }
+  },
+  "crew": 3,
+  "passengers": 7,
+  "size_m": [
+    2.9,
+    2.8,
+    7.65
+  ],
+  "model": "apc_generic",
+  "mounts": [
+    {
+      "kind": "main",
+      "weapon": "2a72",
+      "ammo_load": {
+        "3ubr8": 100,
+        "3uof8": 200
+      },
+      "tracer_every": 1,
+      "tracer_colour": "green"
+    },
+    {
+      "kind": "coax",
+      "weapon": "pkp",
+      "ammo_load": {
+        "7n13": 2000
+      },
+      "tracer_every": 4,
+      "tracer_colour": "green"
+    }
+  ],
+  "sensors": [
+    "eyes",
+    "optics"
+  ],
+  "smoke_salvos": 1,
+  "ammo_stowage": "hull",
+  "in_service": [
+    2013,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/BTR-80#BTR-82",
+    "steel armour proof against heavy machine guns at the front, rifle fire elsewhere; armour/penetration: rough open-source estimates, they vary widely",
+    "TKN-4GA-02 sight: day and image-intensifier night channels, no thermal",
+    "PKTM coax stood in by the PKP",
+    "7 dismounts"
+  ]
+}
