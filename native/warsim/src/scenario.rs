@@ -385,6 +385,17 @@ pub fn load_map(dir: &Path) -> Result<Heightfield, String> {
             )
         })?;
     }
+    // The going for movement (roads, tracks, water, wetland), likewise.
+    let g_path = dir.join("going.u8");
+    if g_path.exists() {
+        let bytes = std::fs::read(&g_path).map_err(|e| format!("{}: {e}", g_path.display()))?;
+        terrain.set_going(bytes).map_err(|e| {
+            format!(
+                "{}: {e} (a Git LFS pointer? run git lfs pull)",
+                g_path.display()
+            )
+        })?;
+    }
     Ok(terrain)
 }
 
@@ -606,7 +617,9 @@ pub fn spawn_force(sim: &mut Sim, f: &Force) -> Result<Vec<u32>, String> {
                         route,
                         formation,
                         until,
+                        roads,
                     } => Task::Move {
+                        roads: *roads,
                         route: route
                             .iter()
                             .map(|p| [p[0] + off[0], p[1] + off[1]])

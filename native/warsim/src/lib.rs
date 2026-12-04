@@ -7,6 +7,7 @@
 pub mod ballistics;
 pub mod catalogue;
 pub mod heightfield;
+pub mod nav;
 pub mod rng;
 pub mod scenario;
 pub mod sim;

@@ -16,6 +16,11 @@ The Copernicus DEM is a surface model: forest canopy and roofs are part of its "
            in the low six (0-63). Woods are tree cells with 3 m or more of canopy, at the canopy's
            height; buildings come from their OSM footprints at their OSM heights (single houses are
            too small for the 30 m surface model to show).
+  going    going.u8: the ground for movement, one byte per height cell: 0 open, 1 road (paved roads,
+           about 6 m wide), 2 track (tracks and unpaved roads), 3 water (OSM water, rivers 3 m or
+           wider, WorldCover water), 4 wetland (OSM wetland, WorldCover wetland). Roads and tracks
+           win over water (bridges) and wetland (causeways); footpaths count as open ground. Woods
+           and trees are cleared off roads and tracks, so a forest road is an open lane.
   trees    trees.f32: one tree about every --tree-spacing metres (jittered) on WorldCover tree cells
            where the canopy is over 3 m, as float32 (x, z, height) triples; height from the canopy.
   colour   colour.png: an RGBA tint per height sample for the terrain (Terrain3D's colour map: RGB
@@ -48,6 +53,13 @@ TINT = {
 PAVED = (0.42, 0.42, 0.44)
 DIRT = (0.95, 0.80, 0.60)
 WATER = (0.30, 0.45, 0.75)
+
+# OSM highway kinds for vehicles (anything else, footways and paths, is open ground) and surfaces that
+# make a road a track.
+ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+         "living_street", "service", "motorway_link", "trunk_link", "primary_link", "secondary_link",
+         "tertiary_link", "road"}
+UNPAVED = {"unpaved", "dirt", "ground", "gravel", "fine_gravel", "compacted", "sand", "grass", "earth", "mud"}
 
 
 def fill(h: np.ndarray, valid: np.ndarray) -> np.ndarray:
@@ -146,6 +158,25 @@ def main() -> None:
 
     ground.astype("<f4").tofile(map_dir / "heights.f32")
 
+    # Going: roads (widened to about 6 m) and tracks, water, wetland.
+    vehicle_ways = [r for r in feats["roads"] if r["kind"] in ROADS or r["kind"] == "track"]
+    is_track = lambda r: r["kind"] == "track" or r.get("surface", "") in UNPAVED
+    road = dilate(burn(lines([r for r in vehicle_ways if not is_track(r)], 1), n, tf), 1)
+    track = burn(lines([r for r in vehicle_ways if is_track(r)], 1), n, tf) & ~road
+    water_polys = [{"type": "Polygon", "coordinates": [w["points"]]} for w in feats["water"] if len(w["points"]) >= 4]
+    open_water = (rasterize(water_polys, out_shape=(n, n), transform=tf, all_touched=False, dtype=np.uint8).astype(bool)
+                  if water_polys else np.zeros((n, n), dtype=bool))
+    rivers = burn(lines([w for w in feats["waterways"] if w.get("width", 0) >= 3], 1), n, tf)
+    water_cells = open_water | rivers | (cover_h == 80)
+    wet_cells = burn(polys([w for w in feats["woods"] if w["kind"] == "wetland"]), n, tf) | (cover_h == 90)
+    going = np.zeros((n, n), dtype=np.uint8)
+    going[wet_cells] = 4
+    going[water_cells] = 3
+    going[track] = 2
+    going[road] = 1
+    going.tofile(map_dir / "going.u8")
+    lane = road | track
+
     # Trees: a jittered grid over tree cells with a real canopy; height from the canopy (the DEM's 30 m
     # cells smooth it, so a little spread is added).
     rng_t = np.random.default_rng(11)
@@ -156,14 +187,14 @@ def main() -> None:
     tz = tz.ravel() + rng_t.uniform(-0.4, 0.4, tz.size) * sp
     ti = np.clip(((tz - meta["origin_z"]) / cell).astype(int), 0, n - 1)
     tj = np.clip(((tx - meta["origin_x"]) / cell).astype(int), 0, n - 1)
-    keep = (cover_h[ti, tj] == 10) & (canopy[ti, tj] > 3.0) & ~buildings[ti, tj]
+    keep = (cover_h[ti, tj] == 10) & (canopy[ti, tj] > 3.0) & ~buildings[ti, tj] & ~lane[ti, tj] & ~water_cells[ti, tj]
     th = np.clip(canopy[ti, tj] * rng_t.uniform(0.85, 1.25, ti.size), 4.0, 32.0)
     trees = np.stack([tx[keep], tz[keep], th[keep]], axis=1).astype("<f4")
     trees.tofile(map_dir / "trees.f32")
     np.round(canopy * 4.0).astype(np.uint8).tofile(map_dir / "canopy.u8")
 
     # Obstacles: woods from the canopy, then buildings (their own heights) over them.
-    woods_cells = ((cover_h == 10) | woods) & (canopy >= 3.0)
+    woods_cells = ((cover_h == 10) | woods) & (canopy >= 3.0) & ~lane & ~water_cells
     kind = np.where(woods_cells, 1, 0).astype(np.uint8)
     height = np.where(woods_cells, np.round(canopy), 0).astype(np.int32)
     shapes = [({"type": "Polygon", "coordinates": [b["points"]]}, int(min(round(b["height"]), 63)))
@@ -199,6 +230,11 @@ def main() -> None:
     meta["obstacles"] = {
         "file": "obstacles.u8", "encoding": "kind << 6 | height_m; kind 0 open, 1 woods, 2 building",
         "woods_share": round(float((kind == 1).mean()), 3), "building_share": round(float((kind == 2).mean()), 4),
+    }
+    meta["going"] = {
+        "file": "going.u8", "encoding": "0 open, 1 road, 2 track, 3 water, 4 wetland",
+        "shares": {k: round(float((going == v).mean()), 4) for k, v in
+                   (("road", 1), ("track", 2), ("water", 3), ("wetland", 4))},
     }
     meta["trees"] = {"file": "trees.f32", "count": int(len(trees)), "spacing_m": sp,
                      "note": "float32 x, z, height (metres) per tree"}

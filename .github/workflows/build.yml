@@ -202,7 +202,8 @@ jobs:
           mkdir -p upd-linux && tar -C upd-linux -xzf release/war-sandbox-*-linux-x86_64.tar.gz
           dir=$(ls -d upd-linux/*/)
           python3 -m http.server 8798 --bind 127.0.0.1 --directory update-feed > /dev/null 2>&1 &
-          srv=$!; sleep 1
+          srv=$!
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:8798/latest.json > /dev/null && break; sleep 1; done
           out=$("$dir/war-sandbox.x86_64" --headless --quit-after 20000 -- --no-reports \
             --update-feed=http://127.0.0.1:8798/latest.json --update-now --no-restart 2>&1); echo "$out"
           kill $srv
@@ -257,7 +258,10 @@ jobs:
           Expand-Archive -Path (Get-ChildItem rel/war-sandbox-*-windows-x86_64.zip).FullName -DestinationPath inst
           $dir = (Get-ChildItem inst -Directory | Select-Object -First 1).FullName
           $srv = Start-Process python -ArgumentList "-m","http.server","8798","--bind","127.0.0.1","--directory","feed" -PassThru
-          Start-Sleep 2
+          # Wait until the feed answers (a slow runner can take several seconds to start Python).
+          foreach ($k in 1..30) {
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8798/latest.json | Out-Null; break } catch { Start-Sleep 1 }
+          }
           $exe = Join-Path $dir "war-sandbox.console.exe"
           $out = & $exe --headless --quit-after 20000 -- --no-reports --update-feed=http://127.0.0.1:8798/latest.json --update-now --no-restart 2>&1 | Out-String
           Write-Output $out

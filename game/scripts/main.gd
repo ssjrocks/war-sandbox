@@ -214,6 +214,10 @@ func _new_sim(data: Dictionary) -> RefCounted:
 		var problem: String = s.set_obstacles(data["obstacles"])
 		if problem != "":
 			push_error("obstacles: " + problem)
+	if data.has("going"):
+		var problem: String = s.set_going(data["going"])
+		if problem != "":
+			push_error("going: " + problem)
 	tick_s = s.tick_seconds()
 	return s
 
@@ -524,7 +528,7 @@ func _smoke_test() -> void:
 	s.step(1200)  # 60 s
 	var st: Dictionary = s.stats()
 	var ok: bool = st["shots"] > 0 and st["hits"] > 0
-	print("SMOKE %s warsim=%s game=%s os=%s map=%s units=%d types=%d ticks=%d shots=%d hits=%d kills=%d pens=%d obstacle_hits=%d" % [
+	print("SMOKE %s warsim=%s game=%s os=%s map=%s units=%d types=%d ticks=%d shots=%d hits=%d kills=%d pens=%d obstacle_hits=%d paths=%d" % [
 		"OK" if ok else "FAIL", s.version(), App.version, OS.get_name(), DEFAULT_MAP, s.unit_count(),
-		s.type_count(), st["ticks"], st["shots"], st["hits"], st["kills"], st["penetrations"], st["obstacle_hits"]])
+		s.type_count(), st["ticks"], st["shots"], st["hits"], st["kills"], st["penetrations"], st["obstacle_hits"], st["paths"]])
 	get_tree().quit(0 if ok else 1)

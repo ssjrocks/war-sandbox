@@ -2,6 +2,57 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: Phase 4 step 3b, moving round buildings, woods and water
+
+Code: `native/warsim/src/nav.rs` (nav grid, A*), `sim/paths.rs` (units), `move_formation` / `plan_way` in
+`sim/orders.rs` (groups); the going layer in `tools/mapforge/ground.py`.
+- **Data**: `going.u8`, one byte per height sample: 0 open, 1 road, 2 track, 3 water, 4 wetland.
+  - Roads are OSM roads for vehicles widened to about 6 m; tracks are OSM tracks and unpaved roads. Footpaths count
+    as open ground. Roads win over water (bridges) and wetland (causeways).
+  - Water is OSM water areas, rivers 3 m or wider and WorldCover water. Wetland is OSM wetland and WorldCover
+    wetland.
+  - Woods and trees are cleared off roads and tracks, so a forest road is an open lane for sight and fire too
+    (suwalki_4km: 404 fewer trees; heights and the colour map unchanged).
+  - suwalki_4km: road 2.1 %, track 0.3 %, water 3.6 %, wetland 1.4 %.
+- **Nav grid**: the obstacles and going joined into one class byte per 4 m cell (2 x 2 height samples).
+  - Buildings, water and wetland need more than half the cell, so 4 to 6 m gaps between houses stay open.
+  - Any road or track sample makes the cell road or track.
+  - Woods count from half the cell.
+- **Speed** as a share of a unit's cross-country speed (0 stops it):
+
+  | | open | road | track | woods | tall woods (8 m+) | wetland | building, water |
+  |---|---|---|---|---|---|---|---|
+  | foot | 1 | road/off-road (1.2) | same | 0.75 | 0.75 | 0.6 | 0 |
+  | tracked | 1 | road/off-road | halfway | 0.35 | 0 | 0.4 | 0 |
+  | wheeled | 1 | road/off-road (2.5 for a BTR) | halfway | 0 | 0 | 0.2 | 0 |
+
+  Units also go at that speed: a BTR on a road does its road speed. Nothing steps into a cell that stops it; it slides
+  along the edge instead (a unit placed inside a building may walk out).
+- **Paths**: 8-way A* over the nav grid, with no cutting of blocked corners. The heuristic is inflated by 1.2:
+  much faster, and rarely a longer path.
+  - The cell path is straightened: from each point it goes on to the furthest later point that the straight line
+    reaches over ground no slower than the path's own, so road paths stay on the road.
+  - A goal inside a building ends at the nearest open cell on the side the unit comes from.
+- **When units search**: only when the straight way is blocked, or crosses slow ground for more than 40 m, or the
+  move keeps to roads. They check again every second, and search again when the goal moves more than a fifth of the
+  distance. Searches draw on a budget of 40,000 cells a tick (bursts of up to 300,000) and at most 250,000 cells
+  each.
+  - On suwalki_4km, 40 random long searches (foot and BTR, some keeping to roads) all found a way, at 18,700 cells
+    and 2.1 ms a search on average. The smoke battle searched 13 paths.
+- **Groups**: the formation anchor plans its way to each route point for the group's most restricted member
+  (wheeled over tracked over foot).
+  - A member whose slot is in ground it can't enter, or cut off from the anchor, falls in behind the anchor on its
+    trail: a tank line closes into a file round a wood and opens out beyond.
+  - A column follows the anchor's trail round bends instead of lining up straight behind it.
+  - The anchor goes at the slowest member's pace over the ground under it, up to 43 km/h on roads.
+- **Roads are opt-in**: a move task's `"roads": true` keeps to roads where they're quicker; otherwise routes head
+  straight for each point and only go round what's in the way. Making road columns the default sent the Sejny convoy
+  along a road east of its route, past the ambush, and the ambushers (holding fire until the trigger) died without
+  firing. Scenario authors place route points; the march follows them.
+- **Cover**: the cover search skips buildings and water and counts partial concealment in woods.
+- **Not yet**: units don't go into buildings, there's no road graph for long marches beyond what A* gives, and the
+  in-game editor can't set `roads` on a drawn route.
+
 ## 2026-12-05: Phase 4 step 3a, woods and buildings in the simulation
 
 Code: `Heightfield::set_obstacles` / `obstacle_at` / `see_through` in `native/warsim/src/heightfield.rs`; obstacles in

@@ -796,6 +796,10 @@
                   "$ref": "#/$defs/Formation",
                   "default": "line"
                 },
+                "roads": {
+                  "description": "Keep to roads and tracks where they're quicker (a march), instead of heading straight for\neach point and going round only what's in the way.",
+                  "type": "boolean"
+                },
                 "route": {
                   "type": "array",
                   "items": {
