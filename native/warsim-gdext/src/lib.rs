@@ -237,6 +237,7 @@ impl WarSim {
                 route: vec![[x, z]],
                 formation: Formation::Line,
                 until: None,
+                roads: false,
             };
             if !(detached && queued)
                 && let Order::MoveTo { x, z } = order
@@ -638,6 +639,32 @@ impl WarSim {
             Ok(()) => GString::new(),
             Err(e) => GString::from(e.as_str()),
         }
+    }
+
+    /// The going for movement, one byte per height sample (mapforge's going.u8): 0 open, 1 road,
+    /// 2 track, 3 water, 4 wetland. Returns a problem, or "".
+    #[func]
+    fn set_going(&mut self, data: PackedByteArray) -> GString {
+        let Some(sim) = self.sim.as_mut() else {
+            return "no world".into();
+        };
+        match sim.terrain_mut().set_going(data.as_slice().to_vec()) {
+            Ok(()) => GString::new(),
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// The rest of the path a unit is following round buildings, woods or water (map x, z), empty
+    /// when it goes straight.
+    #[func]
+    fn unit_path(&self, id: i32) -> PackedVector2Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedVector2Array::new();
+        };
+        sim.unit_path(id.max(0) as usize)
+            .iter()
+            .map(|p| Vector2::new(p[0], p[1]))
+            .collect()
     }
 
     /// Editor: takes units (and their riders) out of the battle, leaving no casualty or wreck.
@@ -1446,6 +1473,9 @@ impl WarSim {
         d.set("non_penetrations", st.non_penetrations as i64);
         d.set("ground_impacts", st.ground_impacts as i64);
         d.set("obstacle_hits", st.obstacle_hits as i64);
+        d.set("paths", st.paths as i64);
+        d.set("path_fails", st.path_fails as i64);
+        d.set("path_nodes", st.path_nodes as i64);
         d.set("los_checks", st.los_checks as i64);
         d.set("projectiles", sim.projectile_positions().len() as i64);
         d.set("last_step_usec", self.last_step_usec);

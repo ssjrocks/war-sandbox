@@ -27,6 +27,9 @@ static func load_data(map_name: String) -> Dictionary:
 	# Woods and buildings for the simulation (mapforge's obstacles.u8), when the map has them.
 	if FileAccess.file_exists(dir + "/obstacles.u8"):
 		out["obstacles"] = FileAccess.get_file_as_bytes(dir + "/obstacles.u8")
+	# Roads, tracks, water and wetland for movement (mapforge's going.u8).
+	if FileAccess.file_exists(dir + "/going.u8"):
+		out["going"] = FileAccess.get_file_as_bytes(dir + "/going.u8")
 	return out
 
 

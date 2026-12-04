@@ -154,10 +154,181 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use crate::catalogue::Catalogue;
-    use crate::nav::Profile;
-    use crate::sim::Order;
+    use crate::nav::{Mover, Pathfinder, Profile, factor};
+    use crate::sim::{Formation, Order, Task};
     use crate::{Heightfield, Sim, SimConfig};
+    use std::f32::consts::PI;
     use std::path::Path;
+
+    /// A flat 600 x 600 m map at 2 m with layers from `paint(x, z)` -> (obstacle, going).
+    fn world(paint: impl Fn(f32, f32) -> (u8, u8)) -> Sim {
+        let cat = Catalogue::load_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/data/catalogue"),
+        )
+        .unwrap();
+        let n = 301;
+        let mut h = Heightfield::flat(n, n, 2.0, 0.0);
+        let (mut o, mut g) = (vec![0u8; n * n], vec![0u8; n * n]);
+        for iz in 0..n {
+            for ix in 0..n {
+                let (x, z) = (h.min_x() + ix as f32 * 2.0, h.min_z() + iz as f32 * 2.0);
+                (o[iz * n + ix], g[iz * n + ix]) = paint(x, z);
+            }
+        }
+        h.set_obstacles(o).unwrap();
+        h.set_going(g).unwrap();
+        Sim::new(SimConfig::default(), h, cat, 5)
+    }
+
+    #[test]
+    fn a_tank_platoon_in_line_goes_round_tall_woods() {
+        // 80 m of 20 m pines across the way, ending at x = 100.
+        let mut s = world(|x, z| {
+            (
+                if z.abs() <= 40.0 && x <= 100.0 {
+                    (1 << 6) | 20
+                } else {
+                    0
+                },
+                0,
+            )
+        });
+        let ids = s
+            .spawn_orbat("us_tank_platoon", 0, 0.0, -150.0, PI)
+            .unwrap();
+        let g = s.units()[ids[0] as usize].group;
+        let mv = Task::Move {
+            route: vec![[0.0, 150.0]],
+            formation: Formation::Line,
+            until: None,
+            roads: false,
+        };
+        s.set_group_script(g, vec![mv]).unwrap();
+        for _ in 0..(240.0 / 0.05) as usize {
+            s.step();
+            for &i in &ids {
+                let p = s.units()[i as usize].pos;
+                let tank = s.types()[s.units()[i as usize].ty].profile;
+                let f = s.nav().unwrap().factor_at([p[0], p[2]], tank);
+                assert!(f > 0.0, "a tank in the pines: {p:?}");
+            }
+        }
+        assert!(s.groups()[g as usize].script.is_empty(), "arrived");
+        for &i in &ids {
+            let p = s.units()[i as usize].pos;
+            assert!(p[2] > 100.0 && p[0].abs() < 60.0, "at the far side: {p:?}");
+        }
+    }
+
+    #[test]
+    fn a_road_march_keeps_to_the_road_and_a_plain_move_goes_straight() {
+        // A road round three sides of a box: west along z = -250, north along x = -100, east along
+        // z = 250. By road 1,100 m at 2.5 times the BTR's cross-country speed beats 500 m straight.
+        let on_road = |x: f32, z: f32| {
+            ((z + 250.0).abs() <= 2.0 && (-100.0..=250.0).contains(&x))
+                || ((x + 100.0).abs() <= 2.0 && z.abs() <= 250.0)
+                || ((z - 250.0).abs() <= 2.0 && (-100.0..=250.0).contains(&x))
+        };
+        let mut s = world(|x, z| (0, if on_road(x, z) { 1 } else { 0 }));
+        let march = s.spawn("btr_82a", 1, 200.0, -250.0, PI / 2.0).unwrap();
+        let plain = s.spawn("btr_82a", 1, 220.0, -250.0, PI).unwrap();
+        let task = Task::Move {
+            route: vec![[200.0, 250.0]],
+            formation: Formation::Line,
+            until: None,
+            roads: true,
+        };
+        s.queue_task(march, task).unwrap();
+        s.order(plain, Order::MoveTo { x: 220.0, z: 250.0 });
+        let (mut ticks, mut road_ticks, mut plain_x) = (0, 0, 0.0f32);
+        for _ in 0..(150.0 / 0.05) as usize {
+            s.step();
+            let u = &s.units()[march as usize];
+            if u.moving {
+                ticks += 1;
+                // Within a nav cell of the road (the path's corners are cut by a cell or so).
+                let near = (-1..=1).any(|a| {
+                    (-1..=1).any(|b| on_road(u.pos[0] + a as f32 * 4.0, u.pos[2] + b as f32 * 4.0))
+                });
+                road_ticks += near as u32;
+            }
+            plain_x = plain_x.max((s.units()[plain as usize].pos[0] - 220.0).abs());
+        }
+        let u = &s.units()[march as usize];
+        assert!(
+            (u.pos[0] - 200.0).abs() < 8.0 && (u.pos[2] - 250.0).abs() < 8.0,
+            "arrived: {:?}",
+            u.pos
+        );
+        assert!(
+            road_ticks as f32 > 0.9 * ticks as f32,
+            "on the road {road_ticks} of {ticks} ticks"
+        );
+        let p = s.units()[plain as usize].pos;
+        assert!(
+            (p[2] - 250.0).abs() < 8.0 && plain_x < 3.0,
+            "straight there: {p:?} {plain_x}"
+        );
+    }
+
+    /// Long searches on the Suwałki map (its layers come from Git LFS): they find their way, and stay
+    /// within the search budget.
+    #[test]
+    fn long_paths_on_the_suwalki_map_stay_in_budget() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/assets/maps/suwalki_4km");
+        let Ok(h) = crate::scenario::load_map(&dir) else {
+            eprintln!("suwalki_4km not loadable (no LFS?): skipped");
+            return;
+        };
+        let Some(nav) = crate::nav::Nav::build(&h) else {
+            eprintln!("suwalki_4km has no layers: skipped");
+            return;
+        };
+        let mut pf = Pathfinder::default();
+        let mut rng = crate::rng::Rng::new(9);
+        let btr = Profile {
+            mover: Mover::Wheeled,
+            road: 2.5,
+        };
+        let (mut found, mut tried, mut nodes) = (0, 0, 0usize);
+        let t0 = std::time::Instant::now();
+        for k in 0..40 {
+            let p = if k % 2 == 0 { Profile::FOOT } else { btr };
+            let pick = |rng: &mut crate::rng::Rng| loop {
+                let q = [rng.range(-1800.0, 1800.0), rng.range(-1800.0, 1800.0)];
+                if nav.factor_at(q, p) > 0.0 {
+                    return q;
+                }
+            };
+            let (a, b) = (pick(&mut rng), pick(&mut rng));
+            tried += 1;
+            if let Some(path) = pf.find(&nav, p, k % 4 == 1, a, b, super::MAX_NODES) {
+                found += 1;
+                let mut at = a;
+                for q in &path {
+                    assert!(
+                        nav.line_min(at, *q, |c| factor(c, p).min(9.0)) > 0.0,
+                        "{at:?} -> {q:?}"
+                    );
+                    at = *q;
+                }
+            }
+            nodes += pf.expanded;
+        }
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        eprintln!(
+            "suwalki paths: {found} of {tried} found, {} cells and {:.1} ms a search",
+            nodes / tried,
+            ms / tried as f64
+        );
+        // Wheeled vehicles can't reach some spots (inside woods, across lakes): most still have a way.
+        assert!(found >= 30, "{found} of {tried}");
+        assert!(
+            nodes / tried < super::MAX_NODES / 2,
+            "{} cells a search",
+            nodes / tried
+        );
+    }
 
     #[test]
     fn a_soldier_walks_round_a_row_of_houses_through_the_gap() {

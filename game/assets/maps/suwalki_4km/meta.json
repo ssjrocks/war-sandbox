@@ -119,14 +119,24 @@
   },
   "trees": {
     "file": "trees.f32",
-    "count": 44236,
+    "count": 43832,
     "spacing_m": 7.0,
     "note": "float32 x, z, height (metres) per tree"
   },
   "obstacles": {
     "file": "obstacles.u8",
     "encoding": "kind << 6 | height_m; kind 0 open, 1 woods, 2 building",
-    "woods_share": 0.132,
+    "woods_share": 0.131,
     "building_share": 0.0183
+  },
+  "going": {
+    "file": "going.u8",
+    "encoding": "0 open, 1 road, 2 track, 3 water, 4 wetland",
+    "shares": {
+      "road": 0.0207,
+      "track": 0.0034,
+      "water": 0.0359,
+      "wetland": 0.0141
+    }
   }
 }

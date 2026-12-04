@@ -70,6 +70,10 @@ pub enum Task {
         formation: Formation,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         until: Option<Until>,
+        /// Keep to roads and tracks where they're quicker (a march), instead of heading straight for
+        /// each point and going round only what's in the way.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        roads: bool,
     },
     /// Stay and fight from here.
     Hold {
@@ -139,7 +143,8 @@ pub struct Script {
     way: Vec<[f32; 2]>,
     way_k: usize,
     way_leg: Option<usize>,
-    /// Where the anchor has been (every 2 m), newest last: a column follows it round bends.
+    /// Where the anchor has been (every 2 m), newest last: a column follows it round bends, and
+    /// members of a line that can't take their slots fall in on it.
     trail: VecDeque<[f32; 2]>,
 }
 
@@ -550,11 +555,14 @@ impl Sim {
             .until()
             .is_some_and(|u| self.until_met(g, &members, u, started));
         if let Task::Move {
-            route, formation, ..
+            route,
+            formation,
+            roads,
+            ..
         } = &task
             && !done
         {
-            done = self.move_formation(g, &members, route, *formation);
+            done = self.move_formation(g, &members, route, *formation, *roads);
         }
         if matches!(task, Task::Mount { .. }) && !done {
             // Done when nobody is still walking to a carrier (the rest are in, or had no seat).
@@ -632,6 +640,7 @@ impl Sim {
         members: &[usize],
         route: &[[f32; 2]],
         formation: Formation,
+        roads: bool,
     ) -> bool {
         let dt = self.cfg.tick;
         let vehicle = self.types[self.units[members[0]].ty].vehicle;
@@ -641,7 +650,7 @@ impl Sim {
         let column = formation == Formation::Column;
         let mut leg = self.groups[g].script.leg.min(route.len() - 1);
         if self.groups[g].script.way_leg != Some(leg) {
-            self.plan_way(g, members, leg, route[leg], column && vehicle);
+            self.plan_way(g, members, leg, route[leg], roads);
         }
         let mut sc = self.groups[g].script.clone();
         let mut anchor = sc.anchor;
@@ -658,16 +667,29 @@ impl Sim {
         }
         let right = [-heading[1], heading[0]];
         let n = members.len();
+        // A member whose slot is in a building, water or woods it can't enter, or cut off from the
+        // anchor by them, falls in behind the anchor on its trail: the line closes up into a file to
+        // get past, and opens out again beyond.
+        let mut behind = 0;
         let slots: Vec<[f32; 2]> = (0..n)
             .map(|k| {
                 let (r, back) = slot(formation, k, n, spacing);
                 if column {
                     return along_trail(anchor, &sc.trail, heading, back);
                 }
-                [
+                let s = [
                     anchor[0] + right[0] * r - heading[0] * back,
                     anchor[1] + right[1] * r - heading[1] * back,
-                ]
+                ];
+                let p = self.types[self.units[members[k]].ty].profile;
+                let cut_off = self.nav.as_ref().is_some_and(|nav| {
+                    nav.line_min(anchor, s, |c| crate::nav::factor(c, p)) <= 0.0
+                });
+                if cut_off {
+                    behind += 1;
+                    return along_trail(anchor, &sc.trail, heading, spacing * behind as f32);
+                }
+                s
             })
             .collect();
         let lag = members
@@ -707,11 +729,10 @@ impl Sim {
                 anchor = [anchor[0] + dx / d * step, anchor[1] + dz / d * step];
             }
         }
-        if column
-            && sc
-                .trail
-                .back()
-                .is_none_or(|b| super::paths::dist(*b, anchor) >= 2.0)
+        if sc
+            .trail
+            .back()
+            .is_none_or(|b| super::paths::dist(*b, anchor) >= 2.0)
         {
             sc.trail.push_back(anchor);
             let keep = (n as f32 * spacing / 2.0) as usize + 8;
@@ -730,7 +751,7 @@ impl Sim {
     }
 
     /// The anchor's way from where it is to `to`: straight when nothing is in the way, else a path for
-    /// the group's most restricted member (along the roads for a vehicle column).
+    /// the group's most restricted member (along the roads where quicker, with `roads`).
     fn plan_way(&mut self, g: usize, members: &[usize], leg: usize, to: [f32; 2], roads: bool) {
         let from = self.groups[g].script.anchor;
         let profile = self.group_profile(members);
@@ -762,11 +783,14 @@ impl Sim {
                     u.script.finish();
                     continue;
                 }
-                Task::Move { ref route, .. } => {
+                Task::Move {
+                    ref route, roads, ..
+                } => {
                     u.order = Order::MoveTo {
                         x: route[0][0],
                         z: route[0][1],
                     };
+                    u.roads = roads;
                     u.cover_goal = None;
                 }
                 Task::Hold { .. } => u.order = Order::Hold,
@@ -867,6 +891,7 @@ mod tests {
             route: route.to_vec(),
             formation,
             until,
+            roads: false,
         }
     }
 

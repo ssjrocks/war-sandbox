@@ -303,6 +303,8 @@ pub struct Unit {
     path_to: [f32; 2],
     path_k: usize,
     nav_in: f32,
+    /// A move of its own script keeps to the roads (`Task::Move::roads`).
+    roads: bool,
     pub order: Order,
     /// Its own order queue, used once it has left its group's script (`detached`).
     pub script: Script,
@@ -851,6 +853,7 @@ impl Sim {
             path_to: [0.0; 2],
             path_k: 0,
             nav_in: 0.0,
+            roads: false,
             order: Order::Hold,
             script: Script::default(),
             detached: false,
@@ -1004,6 +1007,7 @@ impl Sim {
     pub fn order(&mut self, unit: u32, order: Order) {
         if let Some(u) = self.units.get_mut(unit as usize) {
             u.order = order;
+            u.roads = false;
             u.cover_goal = None; // an order beats looking for cover
             u.detached = true;
             u.script = Script::default();
@@ -1406,9 +1410,9 @@ impl Sim {
                 stop(self, true);
                 continue;
             }
-            // Round what's in the way: head for the next point of a path to the goal. Vehicles sent
-            // somewhere keep to the roads where that's quicker.
-            let prefer_roads = ty.vehicle && matches!(u.order, Order::MoveTo { .. });
+            // Round what's in the way: head for the next point of a path to the goal (along the roads
+            // where quicker, on a scripted march).
+            let prefer_roads = u.roads && matches!(u.order, Order::MoveTo { .. });
             let Some(target) = self.nav_target(i, goal, prefer_roads) else {
                 stop(self, true); // as near as it can get
                 continue;
