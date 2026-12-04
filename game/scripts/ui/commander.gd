@@ -3,7 +3,8 @@ class_name Commander
 extends Node3D
 ## Mouse and keyboard command of units.
 ##   Left click: select (Shift adds) · left drag: box select · right click: move, keeping the
-##   selection's formation · H: hold · G: advance toward the enemy · Esc: deselect / stop placing.
+##   selection's formation (Shift: add a waypoint after the ones queued) · H: hold · G: advance toward
+##   the enemy · Esc: deselect / stop placing. Selected units show the route they still have to go.
 ## Placing: after a palette pick, left click puts the unit or formation down (Shift keeps placing),
 ## right click or Esc stops.
 
@@ -12,6 +13,7 @@ signal placing_changed(text: String)
 
 const PICK_PX := 16.0
 const MAX_SPREAD := 160.0
+const MAX_ROUTES := 40  ## routes drawn for at most this many selected units
 
 var sim: Object
 var camera: Camera3D
@@ -26,6 +28,7 @@ var _box: ColorRect
 var _rings: MultiMesh
 var _ring_marks: MultiMesh  ## fixed-size rings around the map markers of the selection
 var _ghost: MeshInstance3D
+var _routes: ImmediateMesh
 
 
 func setup(p_sim: Object, p_camera: Camera3D, p_views: UnitViews, p_height_at: Callable, overlay: CanvasLayer) -> void:
@@ -56,6 +59,17 @@ func setup(p_sim: Object, p_camera: Camera3D, p_views: UnitViews, p_height_at: C
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 	_ring_marks = UnitViews.add_markers(self, UnitViews.marker_texture("ring"), 18.0, 1)
+	_routes = ImmediateMesh.new()
+	var routes_mi := MeshInstance3D.new()
+	routes_mi.mesh = _routes
+	var line_mat := StandardMaterial3D.new()
+	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_mat.albedo_color = Color(1.0, 0.85, 0.2, 0.85)
+	line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	routes_mi.material_override = line_mat
+	routes_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	routes_mi.custom_aabb = AABB(Vector3(-1e5, -1e4, -1e5), Vector3(2e5, 2e4, 2e5))
+	add_child(routes_mi)
 	_ghost = MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 3.0
@@ -128,7 +142,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if not placing.is_empty():
 				stop_placing()
 			else:
-				_move_to(mb.position)
+				_move_to(mb.position, mb.shift_pressed)
 	elif e is InputEventMouseMotion and _dragging:
 		var r := Rect2(_drag_from, (e as InputEventMouseMotion).position - _drag_from).abs()
 		_box.position = r.position
@@ -190,8 +204,9 @@ func _box_select(rect: Rect2, additive: bool) -> void:
 	_set_selection(ids)
 
 
-## Moves the selection to the clicked point, keeping each unit's place in the group.
-func _move_to(screen: Vector2) -> void:
+## Moves the selection to the clicked point, keeping each unit's place in the group; with `queue`,
+## adds the point to the end of each unit's route instead.
+func _move_to(screen: Vector2, queue := false) -> void:
 	var ids := _alive_selected()
 	if ids.is_empty():
 		return
@@ -208,7 +223,10 @@ func _move_to(screen: Vector2) -> void:
 		var off := pos[i] - centre
 		off.y = 0.0
 		targets.append(target + off.limit_length(MAX_SPREAD))
-	sim.order_move(ids, targets)
+	if queue:
+		sim.queue_move(ids, targets)
+	else:
+		sim.order_move(ids, targets)
 
 
 func _place(screen: Vector2, keep: bool) -> void:
@@ -247,9 +265,49 @@ func update_view(alpha: float) -> void:
 			var above := size.y + 2.0 if views.is_vehicle_type(types[i]) else (0.5 if prone[i] else size.y) + 1.0
 			_ring_marks.set_instance_transform(k, Transform3D(Basis(), pos[i] + Vector3(0, above, 0)))
 			_ring_marks.set_instance_color(k, Color(1.0, 0.85, 0.2))
+	_draw_routes(ids)
 	_ghost.visible = not placing.is_empty()
 	if _ghost.visible:
 		var p := ground_point(get_viewport().get_mouse_position())
 		_ghost.visible = p != Vector3.INF
 		if _ghost.visible:
 			_ghost.position = p + Vector3(0, 0.2, 0)
+
+
+## Lines along the routes the selected units still have to go (one line for units sharing a route,
+## like a group moving in formation), following the ground.
+func _draw_routes(ids: PackedInt32Array) -> void:
+	_routes.clear_surfaces()
+	if ids.is_empty():
+		return
+	var pos: PackedVector3Array = sim.unit_positions()
+	var seen := {}
+	var begun := false
+	for k in mini(ids.size(), MAX_ROUTES):
+		var route: PackedVector3Array = sim.unit_route(ids[k])
+		if route.is_empty():
+			continue
+		var key := "%s/%d" % [route[route.size() - 1], route.size()]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		if not begun:
+			_routes.surface_begin(Mesh.PRIMITIVE_LINES)
+			begun = true
+		var prev := pos[ids[k]]
+		for p in route:
+			_ground_line(prev, p)
+			prev = p
+	if begun:
+		_routes.surface_end()
+
+
+func _ground_line(a: Vector3, b: Vector3) -> void:
+	var n := maxi(1, ceili(a.distance_to(b) / 15.0))
+	var prev := Vector3(a.x, float(height_at.call(a.x, a.z)) + 0.6, a.z)
+	for s in range(1, n + 1):
+		var q := a.lerp(b, float(s) / n)
+		q.y = float(height_at.call(q.x, q.z)) + 0.6
+		_routes.surface_add_vertex(prev)
+		_routes.surface_add_vertex(q)
+		prev = q

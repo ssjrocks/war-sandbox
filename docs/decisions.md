@@ -2,6 +2,33 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 1a, order queues
+
+Code: `native/warsim/src/sim/orders.rs`; scenario `orders`; Shift + right click in the game.
+- **Tasks**: `move` (a route of points, in a formation), `hold`, `advance` (hands over to the group tactics) and
+  `roe` (changes the rules, then goes straight on). Any task can end early with `until`: `{"after_s": N}`,
+  `"contact"` (someone in the group engaging, or shot at in the last 10 s) or `{"losses": share}`. A move ends on
+  arrival; when it's the last task, the group holds where it ends.
+- **Group scripts and unit scripts.** A scenario force's `orders` script its group. A unit given an order of its own
+  (in the game, or `Sim::order`) leaves the group's script, and Shift + right click builds that unit's own route. A
+  broken or withdrawn group drops out of its script; once it rallies, it starts its current task again.
+- **Formations on the move**: line, column (6 m apart on foot, 50 m for vehicles) or wedge, around an anchor that
+  walks the route at 85 % of the slowest member's pace and waits while anyone is more than 15 m (vehicles 60 m) out
+  of place.
+  - The first version put the anchor at the group's centre with every slot behind it, so a platoon in line took
+    140 s to form a column.
+  - Now the formation is centred on the group, each member gets the slot nearest it (sorted across the direction
+    of travel, or along it for a column), and soldiers more than 10 m out of place run. Forming up takes about
+    40 s.
+- **Regression**: `column_ambush`. A Russian platoon marches south in column, returning fire only, past a US platoon
+  holding fire to 250 m. The column marches for about 140 s until the US platoon opens up, then attacks and breaks:
+  Blue wins every run, with Red losing 14 and Blue 2.
+- **Game**: selected units show the route they still have to go (one line per shared route). The UI test can save
+  what it saw with `--ui-shots=DIR`. Its sound check now spawns its own enemy rifleman instead of relying on one
+  left from earlier checks.
+- Also: Rust had been removed from the dev PC by a cleanup in another session; reinstalled rustup with the pinned
+  1.98.1 toolchain (`rustup toolchain install` in `native/`).
+
 ## 2026-12-04: Phase 2 step 7, group AI
 
 Code: `native/warsim/src/sim/group_ai.rs`; target value in `update_targets` (`sim/mod.rs`).

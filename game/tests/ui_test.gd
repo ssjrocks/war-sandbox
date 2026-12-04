@@ -25,6 +25,15 @@ func _check(cond: bool, what: String) -> void:
 		printerr("UI FAIL: " + what)
 
 
+## With `--ui-shots=DIR`, saves the screen as DIR/<name>.png (to look at what a check saw).
+func _shot(name: String) -> void:
+	if not main.opts.has("ui-shots"):
+		return
+	await _frames(2)
+	var img := main.get_viewport().get_texture().get_image()
+	img.save_png(String(main.opts["ui-shots"]).path_join(name + ".png"))
+
+
 func _frames(n: int) -> void:
 	for k in n:
 		await main.get_tree().process_frame
@@ -141,6 +150,19 @@ func _run() -> void:
 	for i in tanks:
 		_check(moved[i].z < start[i].z - 40.0, "tank %d drives north (z %.0f -> %.0f)" % [i, start[i].z, moved[i].z])
 
+	# Shift + right click queues waypoints: the route has both points and is drawn.
+	await _click(_screen(spot.x + 60.0, spot.z - 140.0), MOUSE_BUTTON_RIGHT)
+	await _click(_screen(spot.x + 60.0, spot.z - 40.0), MOUSE_BUTTON_RIGHT, true)
+	var route: PackedVector3Array = sim.unit_route(tanks[0])
+	_check(route.size() == 2, "Shift + right click adds a waypoint (%d points)" % route.size())
+	await _frames(2)
+	_check(cmd._routes.get_surface_count() == 1, "the route is drawn")
+	await _shot("route")
+	sim.step(1200)  # 60 s
+	_check(sim.unit_route(tanks[0]).is_empty(), "route done after a minute (%d left)" % sim.unit_route(tanks[0]).size())
+	var back: PackedVector3Array = sim.unit_positions()
+	_check(back[tanks[0]].z > moved[tanks[0]].z + 40.0, "tank came back south along its route (z %.0f -> %.0f)" % [moved[tanks[0]].z, back[tanks[0]].z])
+
 	# Esc clears, a click on a unit selects it, Shift-click adds, a box selects the lot.
 	await _key(KEY_ESCAPE)
 	_check(cmd.selected.is_empty(), "Esc clears the selection")
@@ -195,6 +217,8 @@ func _run() -> void:
 	_check(rig != null and rig.state == "walk", "moving soldier walks (%s)" % ("no rig" if rig == null else rig.state))
 
 	# Sounds: shots queue up and start once their sound reaches the camera (game time runs again).
+	# Its own firefight, so it doesn't depend on who is still alive from the checks above.
+	sim.spawn_unit("ru_rifleman", 1, spot + Vector3(80, 0, 40), PI / 2.0)
 	await _key(KEY_SPACE)
 	_check(not main.paused, "Space resumes")
 	var heard := false

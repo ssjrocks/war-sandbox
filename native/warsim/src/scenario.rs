@@ -7,7 +7,7 @@
 //! degrees (0 north, 90 east).
 
 use crate::Heightfield;
-use crate::sim::{Order, RoeSettings, Sim};
+use crate::sim::{Order, RoeSettings, Sim, Task};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -93,6 +93,10 @@ pub struct Force {
     /// Rules of engagement for this force's group (over its side's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roe: Option<RoeSettings>,
+    /// The force's script: tasks carried out in turn (see `sim/orders.rs`). When given, it takes over
+    /// from `order` at the start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orders: Vec<Task>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -186,6 +190,10 @@ impl Scenario {
             if f.team > 1 {
                 return Err(format!("force {i}: team must be 0 (blue) or 1 (red)"));
             }
+            for (k, t) in f.orders.iter().enumerate() {
+                t.check()
+                    .map_err(|e| format!("force {i}, order {k}: {e}"))?;
+            }
         }
         if s.duration_s.is_nan() || s.duration_s <= 0.0 {
             return Err("duration_s must be > 0".into());
@@ -234,8 +242,15 @@ impl Scenario {
             for &id in &ids {
                 sim.order(id, order);
             }
-            if let (Some(roe), Some(&first)) = (f.roe, ids.first()) {
-                sim.set_group_roe(sim.units()[first as usize].group, roe);
+            if let Some(&first) = ids.first() {
+                let group = sim.units()[first as usize].group;
+                if let Some(roe) = f.roe {
+                    sim.set_group_roe(group, roe);
+                }
+                if !f.orders.is_empty() {
+                    sim.set_group_script(group, f.orders.clone())
+                        .map_err(|e| format!("force {i}: {e}"))?;
+                }
             }
             all.extend(ids);
         }
@@ -337,7 +352,10 @@ mod tests {
         let both = r#"{"orbat":"a","unit":"b","team":0,"at":[0,0],"facing_deg":0}"#;
         let team = r#"{"unit":"b","team":2,"at":[0,0],"facing_deg":0}"#;
         let typo = r#"{"unit":"b","team":0,"at":[0,0],"facing":0}"#;
-        for f in [both, team, typo] {
+        let no_route =
+            r#"{"unit":"b","team":0,"at":[0,0],"facing_deg":0,"orders":[{"move":{"route":[]}}]}"#;
+        let bad_task = r#"{"unit":"b","team":0,"at":[0,0],"facing_deg":0,"orders":[{"dance":{}}]}"#;
+        for f in [both, team, typo, no_route, bad_task] {
             assert!(
                 Scenario::from_json(&base.replace("FORCE", f)).is_err(),
                 "{f}"
@@ -347,6 +365,21 @@ mod tests {
             r#"{"unit":"b","team":1,"at":[0,0],"facing_deg":270,"order":{"move_to":{"to":[5,5]}}}"#;
         let s = Scenario::from_json(&base.replace("FORCE", ok)).unwrap();
         assert_eq!(s.forces[0].order, ForceOrder::MoveTo { to: [5.0, 5.0] });
+        let script = r#"{"unit":"b","team":0,"at":[0,0],"facing_deg":0,"orders":[
+            {"roe":{"fire":"hold"}},
+            {"move":{"route":[[0,100],[50,100]],"formation":"wedge","until":"contact"}},
+            {"hold":{"until":{"after_s":30}}},
+            {"advance":{}}]}"#;
+        let s = Scenario::from_json(&base.replace("FORCE", script)).unwrap();
+        assert_eq!(s.forces[0].orders.len(), 4);
+        assert!(matches!(
+            s.forces[0].orders[1],
+            crate::sim::Task::Move {
+                formation: crate::sim::Formation::Wedge,
+                until: Some(crate::sim::Until::Contact),
+                ..
+            }
+        ));
     }
 
     #[test]

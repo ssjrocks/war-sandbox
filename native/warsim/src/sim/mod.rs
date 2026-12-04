@@ -28,12 +28,14 @@ mod armour;
 pub mod damage;
 mod group_ai;
 mod infantry;
+mod orders;
 mod roe;
 mod sensors;
 pub use armour::Zone;
 pub use group_ai::{Activity, Advance, GroupConfig, Tactic};
 use infantry::{CROUCH, PRONE, near_miss};
 pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
+pub use orders::{Formation, Script, Task, Until};
 pub use roe::{Fire, Roe, RoeSettings};
 pub use sensors::{Contact, SensorConfig, Smoke};
 
@@ -193,6 +195,8 @@ pub enum Order {
     MoveTo { x: f32, z: f32 },
     /// Move toward the enemy until something is in range and in sight, then fight.
     Advance,
+    /// Keep to the slot its group's script gives it (a formation on the move).
+    FollowGroup,
 }
 
 #[derive(Clone, Debug)]
@@ -259,6 +263,10 @@ pub struct Unit {
     goal: Option<[f32; 2]>,
     goal_in: f32,
     pub order: Order,
+    /// Its own order queue, used once it has left its group's script (`detached`).
+    pub script: Script,
+    /// Given orders of its own: its group's script no longer moves it.
+    pub detached: bool,
     pub mounts: Vec<MountState>,
 }
 
@@ -727,6 +735,8 @@ impl Sim {
             goal: None,
             goal_in: 0.0,
             order: Order::Hold,
+            script: Script::default(),
+            detached: false,
             mounts,
         });
         let g = &mut self.groups[group as usize];
@@ -819,10 +829,14 @@ impl Sim {
         self.cfg.light = light.clamp(0.0, 1.0);
     }
 
+    /// Gives a unit an order of its own: it drops its queued tasks and leaves its group's script.
     pub fn order(&mut self, unit: u32, order: Order) {
         if let Some(u) = self.units.get_mut(unit as usize) {
             u.order = order;
             u.cover_goal = None; // an order beats looking for cover
+            u.detached = true;
+            u.script = Script::default();
+            u.plan_goal = None;
         }
     }
 
@@ -831,6 +845,7 @@ impl Sim {
         self.grid.rebuild(&self.units);
         self.update_targets();
         self.update_infantry();
+        self.update_scripts();
         self.update_groups();
         let before: Vec<[f32; 3]> = self.units.iter().map(|u| u.pos).collect();
         self.move_units();
@@ -1071,6 +1086,22 @@ impl Sim {
             } else {
                 match u.order {
                     Order::Hold => (None, 0.0),
+                    Order::FollowGroup => match u.plan_goal {
+                        // Walk with the formation's slot; a tiny arrival radius keeps it walking
+                        // instead of stop-start, as the slot moves a few centimetres a tick. Soldiers
+                        // well out of place close up at a run.
+                        Some(g) if !pinned => {
+                            crouch = suppressed;
+                            let off = (g[0] - u.pos[0]).powi(2) + (g[1] - u.pos[2]).powi(2);
+                            if suppressed {
+                                speed = inf.crouch_speed;
+                            } else if soldier && off > 10.0 * 10.0 {
+                                speed = inf.run_speed;
+                            }
+                            (Some(g), if ty.vehicle { 0.2 } else { 0.05 })
+                        }
+                        _ => (None, 0.0),
+                    },
                     Order::MoveTo { .. } if pinned => (None, 0.0),
                     Order::MoveTo { x, z } => {
                         crouch = suppressed;
