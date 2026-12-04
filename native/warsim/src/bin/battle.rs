@@ -25,6 +25,7 @@ struct RunResult {
     vehicle_losses: [u32; 2],
     shots: u64,
     hits: u64,
+    mines: u64,
     /// Seconds to each side's first shot (None: never fired).
     first_shot: [Option<f32>; 2],
 }
@@ -90,6 +91,7 @@ fn run(
         vehicle_losses,
         shots: st.shots,
         hits: st.hits,
+        mines: st.mines,
         first_shot,
     })
 }
@@ -154,6 +156,7 @@ fn metric(runs: &[RunResult], m: Metric) -> f32 {
         Metric::Hits => mean(&|r| r.hits as f32),
         Metric::BlueFirstShot => mean(&|r| r.first_shot[0].unwrap_or(r.duration)),
         Metric::RedFirstShot => mean(&|r| r.first_shot[1].unwrap_or(r.duration)),
+        Metric::Mines => mean(&|r| r.mines as f32),
     }
 }
 

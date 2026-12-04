@@ -12,15 +12,20 @@ extends Node3D
 ##   redo placing, removing, pasting and turning. Placing: drag from the spot to face that way.
 ## Placing: after a palette pick, left click puts the unit or formation down (Shift keeps placing),
 ## right click or Esc stops.
+## Tools for the trigger and works editors: the next left press-and-drag paints a circle (area_callback),
+## draws a line (line_callback) or picks a spot and a facing (point_callback); right click or Esc
+## cancels them.
 
 signal selection_changed(count: int)
 signal placing_changed(text: String)
+signal works_changed  ## the map's works changed through undo or redo
 
 const PICK_PX := 16.0
 const MAX_SPREAD := 160.0
 const MAX_ROUTES := 40  ## routes drawn for at most this many selected units
 const ROUTE_STEP := 15.0  ## metres between waypoints of a drawn route
 const TURN_STEP := PI / 12.0  ## [ and ] turn the selection this much
+const LINE_STEP := 5.0  ## metres between the points of a line drawn with line_callback
 
 var sim: Object
 var camera: Camera3D
@@ -43,11 +48,21 @@ var clipboard: Array = []  ## unit records (sim.unit_records) from Ctrl+C
 ## Set by the trigger editor: the next left press-and-drag paints a circle (press at the centre,
 ## drag out the radius) and calls it with (centre: Vector3, radius: float).
 var area_callback := Callable()
+## Set by the works editor: the next left press-and-drag draws a line along the ground and calls it with
+## (points: PackedVector3Array), at least two LINE_STEP apart.
+var line_callback := Callable()
+## Set by the works editor: the next left click calls it with (at: Vector3, heading: float), the heading
+## (radians, as units have it) set by dragging from the spot toward where it faces, NAN without a drag.
+var point_callback := Callable()
+## Whether Shift was held when the last tool callback was called (to keep using the tool).
+var tool_shift := false
+var _line_pts := PackedVector3Array()
+var _point_from := Vector2.INF
 var show_areas := false  ## draw the triggers' areas (while the trigger editor is open)
 var _area_from := Vector3.INF
 var _area_r := 0.0
 var _areas: ImmediateMesh
-## Undo history: {kind: "place" | "remove" | "move", ids, records | before/after}.
+## Undo history: {kind: "place" | "remove" | "move" | "works", ids, records | before/after}.
 var undo_stack: Array[Dictionary] = []
 var redo_stack: Array[Dictionary] = []
 
@@ -129,6 +144,22 @@ func stop_placing() -> void:
 	placing_changed.emit("")
 
 
+## Whether a tool callback (area, line or point) waits for the mouse.
+func tool_armed() -> bool:
+	return area_callback.is_valid() or line_callback.is_valid() or point_callback.is_valid()
+
+
+## Drops any tool callback, and the hint that went with it.
+func cancel_tools() -> void:
+	area_callback = Callable()
+	line_callback = Callable()
+	point_callback = Callable()
+	_area_from = Vector3.INF
+	_line_pts = PackedVector3Array()
+	_point_from = Vector2.INF
+	placing_changed.emit("")
+
+
 ## Where the mouse ray meets the terrain (ray-marched against the simulation's heights).
 func ground_point(screen: Vector2) -> Vector3:
 	var o := camera.project_ray_origin(screen)
@@ -157,15 +188,55 @@ func _unhandled_input(e: InputEvent) -> void:
 		var mb := e as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if area_callback.is_valid():
-				# Painting a trigger area: press at the centre, drag out the radius.
+				# Painting an area: press at the centre, drag out the radius.
 				if mb.pressed:
 					_area_from = ground_point(mb.position)
 					_area_r = 0.0
 				elif _area_from != Vector3.INF:
-					if _area_r >= 5.0:
-						area_callback.call(_area_from, _area_r)
-						area_callback = Callable()
+					var at := _area_from
 					_area_from = Vector3.INF
+					if _area_r >= 5.0:
+						var cb := area_callback
+						area_callback = Callable()  # before the call, so it can set itself again
+						tool_shift = mb.shift_pressed
+						cb.call(at, _area_r)
+				get_viewport().set_input_as_handled()
+				return
+			if line_callback.is_valid():
+				# Drawing a line: press at one end, drag along it, release at the other.
+				if mb.pressed:
+					var g := ground_point(mb.position)
+					_line_pts = PackedVector3Array([g]) if g != Vector3.INF else PackedVector3Array()
+				elif not _line_pts.is_empty():
+					var g := ground_point(mb.position)
+					if g != Vector3.INF and g.distance_to(_line_pts[_line_pts.size() - 1]) >= 1.0:
+						_line_pts.append(g)
+					var pts := _line_pts
+					_line_pts = PackedVector3Array()
+					if pts.size() >= 2:
+						var cb := line_callback
+						line_callback = Callable()
+						tool_shift = mb.shift_pressed
+						cb.call(pts)
+				get_viewport().set_input_as_handled()
+				return
+			if point_callback.is_valid():
+				# A spot, and a facing if dragged.
+				if mb.pressed:
+					_point_from = mb.position
+				elif _point_from != Vector2.INF:
+					var a := ground_point(_point_from)
+					var heading := NAN
+					if _point_from.distance_to(mb.position) > 12.0:
+						var b := ground_point(mb.position)
+						if a != Vector3.INF and b != Vector3.INF:
+							heading = atan2(-(b.x - a.x), -(b.z - a.z))
+					_point_from = Vector2.INF
+					if a != Vector3.INF:
+						var cb := point_callback
+						point_callback = Callable()
+						tool_shift = mb.shift_pressed
+						cb.call(a, heading)
 				get_viewport().set_input_as_handled()
 				return
 			if not placing.is_empty():
@@ -194,7 +265,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				else:
 					_box_select(Rect2(_drag_from, mb.position - _drag_from).abs(), mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			if mb.pressed and not placing.is_empty():
+			if mb.pressed and tool_armed():
+				cancel_tools()
+				get_viewport().set_input_as_handled()
+			elif mb.pressed and not placing.is_empty():
 				stop_placing()
 			elif mb.pressed:
 				_route_from = mb.position
@@ -208,6 +282,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				else:
 					_move_to(_route_from if _route_pts.size() < 2 else mb.position, mb.shift_pressed)
 				_route_from = Vector2.INF
+	elif e is InputEventMouseMotion and not _line_pts.is_empty():
+		var g := ground_point((e as InputEventMouseMotion).position)
+		if g != Vector3.INF and g.distance_to(_line_pts[_line_pts.size() - 1]) >= LINE_STEP:
+			_line_pts.append(g)
 	elif e is InputEventMouseMotion and _area_from != Vector3.INF:
 		var g := ground_point((e as InputEventMouseMotion).position)
 		if g != Vector3.INF:
@@ -253,7 +331,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_U:
 				sim.order_unload(_alive_selected())
 			KEY_ESCAPE:
-				if not placing.is_empty():
+				if tool_armed():
+					cancel_tools()
+				elif not placing.is_empty():
 					stop_placing()
 				else:
 					_set_selection(PackedInt32Array())
@@ -447,7 +527,7 @@ func _follow_route(pts: PackedVector3Array, queue: bool) -> void:
 
 
 func _record(entry: Dictionary) -> void:
-	if (entry.get("ids", PackedInt32Array()) as PackedInt32Array).is_empty() and entry["kind"] != "remove":
+	if (entry.get("ids", PackedInt32Array()) as PackedInt32Array).is_empty() and not entry["kind"] in ["remove", "works"]:
 		return
 	undo_stack.append(entry)
 	redo_stack.clear()
@@ -504,10 +584,21 @@ func _poses(ids: PackedInt32Array) -> Dictionary:
 	return {"pos": p, "head": h}
 
 
+## Records a change to the map's works (their JSON before and after) for undo.
+func record_works(before: String, after: String) -> void:
+	if before != after:
+		_record({"kind": "works", "before": before, "after": after})
+
+
 func undo() -> void:
 	if undo_stack.is_empty():
 		return
 	var e: Dictionary = undo_stack.pop_back()
+	if e["kind"] == "works":
+		sim.set_works(e["before"])
+		redo_stack.append(e)
+		works_changed.emit()
+		return
 	match e["kind"]:
 		"place":
 			sim.remove_units(e["ids"])
@@ -523,6 +614,11 @@ func redo() -> void:
 	if redo_stack.is_empty():
 		return
 	var e: Dictionary = redo_stack.pop_back()
+	if e["kind"] == "works":
+		sim.set_works(e["after"])
+		undo_stack.append(e)
+		works_changed.emit()
+		return
 	match e["kind"]:
 		"place":
 			e["ids"] = sim.place_records(e["records"], Vector3.ZERO, false)
@@ -545,9 +641,13 @@ func _draw_areas() -> void:
 			circles.append([a["centre"], float(a["radius"]), colour])
 	if _area_from != Vector3.INF and _area_r > 0.0:
 		circles.append([_area_from, _area_r, Color(1.0, 0.9, 0.3, 0.9)])
-	if circles.is_empty():
+	if circles.is_empty() and _line_pts.size() < 2:
 		return
 	_areas.surface_begin(Mesh.PRIMITIVE_LINES)
+	for k in range(1, _line_pts.size()):  # a line being drawn
+		for q in [_line_pts[k - 1], _line_pts[k]]:
+			_areas.surface_set_color(Color(1.0, 0.9, 0.3, 0.9))
+			_areas.surface_add_vertex(Vector3(q.x, float(height_at.call(q.x, q.z)) + 0.8, q.z))
 	for c in circles:
 		var centre: Vector3 = c[0]
 		var r: float = c[1]

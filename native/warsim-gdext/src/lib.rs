@@ -654,6 +654,108 @@ impl WarSim {
         }
     }
 
+    /// Replaces the map's works (a JSON array of works, as in a scenario's "works") and puts them on
+    /// the map. Returns a problem, or "".
+    #[func]
+    fn set_works(&mut self, json: GString) -> GString {
+        let Some(sim) = self.sim.as_mut() else {
+            return "no world".into();
+        };
+        match warsim::sim::Work::list_from_json(&json.to_string()).and_then(|w| sim.set_works(w)) {
+            Ok(()) => GString::new(),
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// The map's works as a JSON array ("[]" without a world).
+    #[func]
+    fn works_json(&self) -> GString {
+        let Some(sim) = self.sim.as_ref() else {
+            return "[]".into();
+        };
+        GString::from(warsim::sim::Work::list_to_json(sim.works()).as_str())
+    }
+
+    /// The minefields: {centre: Vector2, radius, anti_tank, marked, known_blue, known_red, live (mines
+    /// still in the ground), mines: PackedVector2Array of those}.
+    #[func]
+    fn minefields(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return out;
+        };
+        for f in sim.minefields() {
+            let mut d = VarDictionary::new();
+            d.set("centre", Vector2::new(f.centre[0], f.centre[1]));
+            d.set("radius", f.radius);
+            d.set("anti_tank", f.mine == warsim::sim::Mine::AntiTank);
+            d.set(
+                "marked",
+                matches!(f.work, warsim::sim::Work::Minefield { marked: true, .. }),
+            );
+            d.set("known_blue", f.known[0]);
+            d.set("known_red", f.known[1]);
+            let live: Vec<Vector2> = f
+                .mines
+                .iter()
+                .zip(&f.live)
+                .filter(|(_, l)| **l)
+                .map(|(m, _)| Vector2::new(m[0], m[1]))
+                .collect();
+            d.set("live", live.len() as i64);
+            d.set("mines", &PackedVector2Array::from(live.as_slice()));
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Buildings the works ruined: [centre x, centre z, half width, half depth] each.
+    #[func]
+    fn ruins(&self) -> PackedFloat32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedFloat32Array::new();
+        };
+        sim.ruins()
+            .iter()
+            .flat_map(|r| [r.centre[0], r.centre[1], r.half[0], r.half[1]])
+            .collect()
+    }
+
+    /// The terrain's height samples over a box of the map (to redraw it after works change):
+    /// {x0, z0 (the first sample), cell, w, d, heights (row-major)}. Empty off the map.
+    #[func]
+    fn heights_in(&self, from: Vector2, to: Vector2) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return d;
+        };
+        let t = sim.terrain();
+        let c = t.cell();
+        let clamp_x = |v: f32| ((v - t.min_x()) / c).clamp(0.0, (t.width() - 1) as f32);
+        let clamp_z = |v: f32| ((v - t.min_z()) / c).clamp(0.0, (t.depth() - 1) as f32);
+        let (ix0, ix1) = (
+            clamp_x(from.x.min(to.x)).floor() as usize,
+            clamp_x(from.x.max(to.x)).ceil() as usize,
+        );
+        let (iz0, iz1) = (
+            clamp_z(from.y.min(to.y)).floor() as usize,
+            clamp_z(from.y.max(to.y)).ceil() as usize,
+        );
+        let (w, dep) = (ix1 - ix0 + 1, iz1 - iz0 + 1);
+        let all = t.heights();
+        let mut h = Vec::with_capacity(w * dep);
+        for iz in iz0..=iz1 {
+            h.extend_from_slice(&all[iz * t.width() + ix0..=iz * t.width() + ix1]);
+        }
+        d.set("x0", t.min_x() + ix0 as f32 * c);
+        d.set("z0", t.min_z() + iz0 as f32 * c);
+        d.set("cell", c);
+        d.set("w", w as i64);
+        d.set("d", dep as i64);
+        d.set("heights", &PackedFloat32Array::from(h.as_slice()));
+        d
+    }
+
     /// The rest of the path a unit is following round buildings, woods or water (map x, z), empty
     /// when it goes straight.
     #[func]
@@ -1261,6 +1363,21 @@ impl WarSim {
                 Event::Trigger { index } => {
                     out.extend_from_slice(&[4.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, index as f32])
                 }
+                Event::Mine {
+                    pos,
+                    unit,
+                    anti_tank,
+                } => out.extend_from_slice(&[
+                    5.0,
+                    if unit == u32::MAX { -1.0 } else { unit as f32 },
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    0.0,
+                    0.0,
+                    0.0,
+                    anti_tank as u8 as f32,
+                ]),
             }
         }
         PackedFloat32Array::from(out.as_slice())
@@ -1467,6 +1584,7 @@ impl WarSim {
         d.set("ticks", st.ticks as i64);
         d.set("time", sim.time());
         d.set("shots", st.shots as i64);
+        d.set("mines", st.mines as i64);
         d.set("hits", st.hits as i64);
         d.set("kills", st.kills as i64);
         d.set("penetrations", st.penetrations as i64);

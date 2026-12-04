@@ -34,6 +34,10 @@ pub struct Scenario {
     /// Conditions and what happens when they come true (see `sim/triggers.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triggers: Vec<Trigger>,
+    /// Changes to the map: craters, ruins, wrecks, trenches, dragon's teeth, minefields (see
+    /// `sim/works.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub works: Vec<crate::sim::Work>,
     /// Ranges the runner's statistics must fall in (for regression scenarios).
     #[serde(default)]
     pub expect: Vec<Expect>,
@@ -179,10 +183,12 @@ pub enum Metric {
     /// Seconds until each side's first shot (the battle's length if it never fired).
     BlueFirstShot,
     RedFirstShot,
+    /// Mines set off.
+    Mines,
 }
 
 impl Metric {
-    pub const ALL: [Metric; 12] = [
+    pub const ALL: [Metric; 13] = [
         Metric::BlueWinShare,
         Metric::RedWinShare,
         Metric::DrawShare,
@@ -195,6 +201,7 @@ impl Metric {
         Metric::Hits,
         Metric::BlueFirstShot,
         Metric::RedFirstShot,
+        Metric::Mines,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -211,6 +218,7 @@ impl Metric {
             Metric::Hits => "hits",
             Metric::BlueFirstShot => "blue_first_shot",
             Metric::RedFirstShot => "red_first_shot",
+            Metric::Mines => "mines",
         }
     }
 }
@@ -278,6 +286,9 @@ impl Scenario {
                 return Err(format!("trigger {k}: no force named '{n}'"));
             }
         }
+        for (k, w) in s.works.iter().enumerate() {
+            w.check().map_err(|e| format!("work {k}: {e}"))?;
+        }
         if s.duration_s.is_nan() || s.duration_s <= 0.0 {
             return Err("duration_s must be > 0".into());
         }
@@ -311,6 +322,8 @@ impl Scenario {
         sim.set_light(self.light.level());
         sim.set_team_roe(0, self.roe.blue);
         sim.set_team_roe(1, self.roe.red);
+        // The ground first, so everyone stands on it as it is.
+        sim.set_works(self.works.clone())?;
         let mut all = Vec::new();
         // Carriers before their riders, whatever the order in the file.
         let (mut first, mut riders) = (Vec::new(), Vec::new());
@@ -545,6 +558,7 @@ impl Scenario {
             },
             forces,
             triggers,
+            works: sim.works().to_vec(),
             expect: Vec::new(),
         }
     }

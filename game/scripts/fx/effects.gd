@@ -122,6 +122,17 @@ func handle(events: PackedFloat32Array) -> void:
 				_add(_smoke, pos + Vector3(0, 2.0, 0), 9.0, 6.0, 16.0, Color(0.42, 0.37, 0.3, 0.7))
 				_flash.global_position = pos + Vector3(0, 2.0, 0)
 				_flash.light_energy = 12.0
+			5:  # a mine going off: anti-tank (code 1) like a heavy shell, anti-personnel a small burst
+				var at := int(events[i + 8]) == 1
+				var s := 1.0 if at else 0.4
+				_add(_light, pos + Vector3(0, 0.5, 0), 0.12, 2.5 * s, 7.0 * s, Color(1.0, 0.75, 0.4, 1.0))
+				for k in (3 if at else 1):
+					var j := Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)) * s
+					_add(_smoke, pos + j + Vector3(0, (2.0 + 2.5 * k) * s, 0), 3.0 + k, 2.5 * s, 7.0 * s,
+						Color(0.27, 0.22, 0.17, 0.95))
+				_add(_smoke, pos + Vector3(0, 1.5, 0), 6.0 * s + 2.0, 4.0 * s, 12.0 * s, Color(0.42, 0.37, 0.3, 0.7))
+				_flash.global_position = pos + Vector3(0, 1.5, 0)
+				_flash.light_energy = 10.0 * s
 			2:  # out of action; for vehicles code 1 abandoned, 2 burning, 3 catastrophic
 				var how := int(events[i + 8])
 				if is_vehicle_unit.call(unit) and how >= 2:

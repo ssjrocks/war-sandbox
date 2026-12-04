@@ -681,9 +681,9 @@ impl Sim {
                     anchor[0] + right[0] * r - heading[0] * back,
                     anchor[1] + right[1] * r - heading[1] * back,
                 ];
-                let p = self.types[self.units[members[k]].ty].profile;
+                let p = self.unit_profile(members[k]);
                 let cut_off = self.nav.as_ref().is_some_and(|nav| {
-                    nav.line_min(anchor, s, |c| crate::nav::factor(c, p)) <= 0.0
+                    nav.line_min(anchor, s, |c| crate::nav::plan(c, p, false)) <= 0.0
                 });
                 if cut_off {
                     behind += 1;

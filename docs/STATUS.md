@@ -15,7 +15,7 @@ Russia battle runs on it.
 | 3. Sim map data: line of sight through buildings and forest, road graph and pathfinding, cover points | Done: line of sight and rounds through woods and buildings (`obstacles.u8`); going (`going.u8`), A* paths round buildings, woods and water, road marches (`"roads": true`), cover that counts woods |
 | 4. Far terrain from a low-resolution DEM; optional 3D Tiles globe | Done: 23 km of DEM round the map, coloured by woods and water, joined to the map's edge by a collar (`far_terrain.gd`); no 3D Tiles (it needs a token in every copy) |
 | 5. First real maps: an 8 × 8 km rural box in the Suwałki Gap, then a town map | |
-| 6. Damage and fortification tools: craters, ruins, wrecks, trenches, obstacles, minefields | |
+| 6. Damage and fortification tools: craters, ruins, wrecks, trenches, obstacles, minefields | Done: craters, shell holes, trenches, dragon's teeth, ruins, wrecks and minefields in a scenario's `works` (`sim/works.rs`), drawn on the map (`works_view.gd`) and placed with the Works editor; mines set off, sides learn fields and plan round them |
 | 7. Release v0.4.0 | |
 
 ## Phase 3: done (v0.3.0, scenario editor and scripting)

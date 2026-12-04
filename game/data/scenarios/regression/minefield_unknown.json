@@ -1,0 +1,82 @@
+{
+  "id": "minefield_unknown",
+  "name": "A BTR column drives into a minefield it doesn't know of",
+  "description": "Three BTR-82A in column on a road march through an unmarked Ukrainian anti-tank field 200 m across. Nobody has told them: a mine or two goes off under the leading vehicles, which learn of the field the hard way and plan the rest of the way round it. Compare with minefield_marked.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 300,
+  "works": [
+    {
+      "kind": "minefield",
+      "centre": [
+        0,
+        100
+      ],
+      "radius_m": 100,
+      "mine": "anti_tank",
+      "laid_by": "blue"
+    }
+  ],
+  "forces": [
+    {
+      "orbat": "ru_btr_platoon_vehicles",
+      "name": "btrs",
+      "team": 1,
+      "at": [
+        0,
+        -900
+      ],
+      "facing_deg": 180,
+      "roe": {
+        "fire": "hold"
+      },
+      "orders": [
+        {
+          "move": {
+            "route": [
+              [
+                0,
+                -400
+              ],
+              [
+                0,
+                600
+              ]
+            ],
+            "formation": "column"
+          }
+        }
+      ]
+    },
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -1300,
+        1300
+      ],
+      "facing_deg": 90,
+      "order": "hold",
+      "roe": {
+        "fire": "hold"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "metric": "mines",
+      "min": 1,
+      "max": 3
+    },
+    {
+      "metric": "red_vehicle_losses",
+      "max": 3
+    }
+  ]
+}

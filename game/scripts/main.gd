@@ -35,6 +35,8 @@ var cam: RtsCamera
 var cmd: Commander
 var ui: SandboxUi
 var triggers: TriggerEditor
+var works_view: WorksView
+var works_editor: WorksEditor
 var tracers: MultiMesh
 var opts := {}
 var catalogue_errors := PackedStringArray()
@@ -109,6 +111,9 @@ func _ready() -> void:
 	views = UnitViews.new()
 	add_child(views)
 	views.setup(sim, h)
+	works_view = WorksView.new()
+	add_child(works_view)
+	works_view.setup(sim, map.terrain, map.dressing, views)
 	tracers = _tracer_multimesh()
 	fx = Effects.new()
 	add_child(fx)
@@ -151,11 +156,33 @@ func _ready() -> void:
 	triggers = TriggerEditor.new()
 	ui.add_child(triggers)
 	triggers.setup(sim, cmd)
+	works_editor = WorksEditor.new()
+	ui.add_child(works_editor)
+	var vehicles := []
+	for t in views.type_infos:
+		if t["vehicle"]:
+			vehicles.append({"id": t["id"], "name": t["name"]})
+	works_editor.setup(sim, cmd, vehicles)
+	works_editor.changed.connect(works_view.refresh)
+	cmd.works_changed.connect(func() -> void:
+		works_view.refresh()
+		works_editor.refresh())
+	# One editor on the right at a time.
 	ui.triggers_requested.connect(func() -> void:
 		triggers.visible = not triggers.visible
 		cmd.show_areas = triggers.visible
 		if triggers.visible:
+			_close_works()
 			triggers.refresh())
+	ui.works_requested.connect(func() -> void:
+		if works_editor.visible:
+			_close_works()
+			return
+		triggers.visible = false
+		cmd.show_areas = false
+		works_editor.visible = true
+		works_view.show_mines = true
+		works_editor.refresh())
 	ui.save_requested.connect(func(path: String) -> void:
 		var problem := save_scenario(path)
 		ui.show_message(("Saved " + path.get_file()) if problem == "" else ("Couldn't save: " + problem)))
@@ -250,6 +277,8 @@ func _process(delta: float) -> void:
 	fx.update(0.0 if paused else delta * time_scale)
 	fx.update_clouds(sim.smoke_clouds(), float(s["time"]))
 	views.handle_events(events)
+	if works_view.handle_events(events) and works_editor.visible:
+		works_editor.refresh()
 	audio.handle(events, float(s["time"]), cam.global_position)
 	audio.update(float(s["time"]), cam.global_position)
 	cmd.update_view(alpha)
@@ -259,7 +288,7 @@ func _process(delta: float) -> void:
 		_inspect_in = 0.25
 		var sel: PackedInt32Array = cmd._alive_selected()
 		# Hidden while the trigger editor takes the right side.
-		var show := not sel.is_empty() and not triggers.visible
+		var show := not sel.is_empty() and not triggers.visible and not works_editor.visible
 		ui.show_inspector(sim.unit_info(sel[0]) if show else {})
 	if ui._roe_panel.visible:
 		var ids: PackedInt32Array = cmd._alive_selected()
@@ -347,6 +376,13 @@ func _scenario_events(events: PackedFloat32Array) -> void:
 			ui.show_outcome(["Blue wins", "Red wins", "Draw"][o])
 			if not paused:
 				_set_speed(-1)  # stop the clock on the result
+
+
+func _close_works() -> void:
+	works_editor.visible = false
+	works_view.show_mines = false
+	if cmd.tool_armed():
+		cmd.cancel_tools()
 
 
 ## Shows the selection's rules of engagement in the panel (hidden with no selection).

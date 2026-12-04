@@ -62,7 +62,7 @@ func handle(events: PackedFloat32Array, now: float, listener: Vector3) -> void:
 			2:
 				if is_vehicle_unit.call(unit) and int(events[i + 8]) >= 2:
 					name = "explosion"  # burning or blown up; an abandoned tank goes quietly
-			3:
+			3, 5:  # a shell's burst, a mine
 				name = "explosion"
 		if not name.is_empty() and _queue.size() < MAX_QUEUE:
 			_queue.append({"due": now + pos.distance_to(listener) / SPEED_OF_SOUND, "pos": pos, "name": name})

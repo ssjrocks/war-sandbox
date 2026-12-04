@@ -64,6 +64,13 @@
       "items": {
         "$ref": "#/$defs/Trigger"
       }
+    },
+    "works": {
+      "description": "Changes to the map: craters, ruins, wrecks, trenches, dragon's teeth, minefields (see\n`sim/works.rs`).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Work"
+      }
     }
   },
   "additionalProperties": false,
@@ -694,6 +701,26 @@
           "description": "Seconds until each side's first shot (the battle's length if it never fired).",
           "type": "string",
           "const": "blue_first_shot"
+        },
+        {
+          "description": "Mines set off.",
+          "type": "string",
+          "const": "mines"
+        }
+      ]
+    },
+    "Mine": {
+      "description": "What kind of mine a field has.",
+      "oneOf": [
+        {
+          "description": "Goes off under a vehicle (a TM-62 sort: 7 kg of explosive): always breaks its running gear,\noften gets through the belly.",
+          "type": "string",
+          "const": "anti_tank"
+        },
+        {
+          "description": "Goes off under a foot (a PMN-2 sort: 100 g): wounds the one who steps on it, maybe those\nbeside them.",
+          "type": "string",
+          "const": "anti_personnel"
         }
       ]
     },
@@ -1036,6 +1063,259 @@
           "additionalProperties": false,
           "required": [
             "flag"
+          ]
+        }
+      ]
+    },
+    "Work": {
+      "description": "One change to the map.",
+      "oneOf": [
+        {
+          "description": "A shell or bomb crater: a bowl `radius_m` in radius (default 2.5, a 152/155 mm shell's) and\nhalf that deep, with a raised lip. From 3 m, broken ground round the bowl stops wheels.",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "kind": {
+              "type": "string",
+              "const": "crater"
+            },
+            "radius_m": {
+              "type": "number",
+              "format": "float",
+              "default": 2.5
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "at"
+          ]
+        },
+        {
+          "description": "`count` shell holes scattered over a circle, from 1.5 m up to `size_m` in radius.",
+          "type": "object",
+          "properties": {
+            "centre": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "count": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "craters"
+            },
+            "radius_m": {
+              "type": "number",
+              "format": "float"
+            },
+            "size_m": {
+              "type": "number",
+              "format": "float",
+              "default": 2.5
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "centre",
+            "radius_m",
+            "count"
+          ]
+        },
+        {
+          "description": "A fire trench along `line`: about 2 m wide and `depth_m` deep (default 1.5), with spoil heaped\n0.5 m high along both sides. Slow to cross on foot or in a tank; wheels can't.",
+          "type": "object",
+          "properties": {
+            "depth_m": {
+              "type": "number",
+              "format": "float",
+              "default": 1.5
+            },
+            "kind": {
+              "type": "string",
+              "const": "trench"
+            },
+            "line": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "float"
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "line"
+          ]
+        },
+        {
+          "description": "Dragon's teeth along `line`: concrete pyramids that stop vehicles; soldiers climb through.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "teeth"
+            },
+            "line": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "float"
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "line"
+          ]
+        },
+        {
+          "description": "Of the buildings whose middle is within the circle, `share` (0 to 1, default 0.5) are rubble\na third of their height: slow going on foot or in a tank, no way through on wheels. Which ones\nis drawn from the work itself, so it's the same every time.",
+          "type": "object",
+          "properties": {
+            "centre": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "kind": {
+              "type": "string",
+              "const": "ruins"
+            },
+            "radius_m": {
+              "type": "number",
+              "format": "float"
+            },
+            "share": {
+              "type": "number",
+              "format": "float",
+              "default": 0.5
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "centre",
+            "radius_m"
+          ]
+        },
+        {
+          "description": "The burnt-out hulk of catalogue unit `unit`, in the way like a small building (its size; 7 by\n3.5 m if the catalogue hasn't got it), facing `facing_deg` like a force (0 north, 90 east).",
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "facing_deg": {
+              "type": "number",
+              "format": "float",
+              "default": 0.0
+            },
+            "kind": {
+              "type": "string",
+              "const": "wreck"
+            },
+            "unit": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "at",
+            "unit"
+          ]
+        },
+        {
+          "description": "A minefield over a circle: `mines` of them (0: one per 40 m² for anti-tank mines, one per\n10 m² for anti-personnel ones), scattered. `laid_by` knows where it is; so does everyone if\nit's `marked` (warning signs round it), and a side learns of it when one goes off under it.",
+          "type": "object",
+          "properties": {
+            "centre": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "kind": {
+              "type": "string",
+              "const": "minefield"
+            },
+            "laid_by": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Side"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "marked": {
+              "type": "boolean",
+              "default": false
+            },
+            "mine": {
+              "$ref": "#/$defs/Mine"
+            },
+            "mines": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            },
+            "radius_m": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "centre",
+            "radius_m",
+            "mine"
           ]
         }
       ]
