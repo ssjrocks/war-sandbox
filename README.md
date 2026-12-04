@@ -4,9 +4,9 @@ An open-source military sandbox: spawn real-world soldiers, vehicles, aircraft a
 real-world maps, then let battles play out. Script every unit's moves, give teams rules of
 engagement and let them fight on their own, or mix the two. Watch from any camera, tweak, replay.
 
-**Status: Phase 1 (first fight) done in v0.1.0; Phase 2 (real combat model) next.** A first playable
-sandbox: a NATO and a Russian platoon with two tanks each fight on their own on real terrain, and you can
-add units, give orders, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
+**Status: Phase 2 (real combat model) under way; v0.1.1 adds real ballistics, suppression and morale.**
+A playable sandbox: a NATO and a Russian platoon with two tanks each fight on their own on real terrain, and
+you can add units, give orders, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
 roadmap, [status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
 
 ![Two infantry lines trading fire across a real slope near Sejny, with map markers for every unit](docs/images/v0.1.0_battle.png)
@@ -74,6 +74,29 @@ Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 ## Release notes
 
 Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.1.1 (2026-12-04): fire and nerve
+
+![From behind the US line: a tracer streaks toward the Russian line 500 m away](docs/images/v0.1.1_tracers.png)
+
+- **Real ballistics.** Rifle and machine-gun bullets fly with the standard G7 drag model and their published
+  ballistic coefficients, so they slow, drop and arrive as the real rounds do (an M855A1 leaves at 910 m/s and
+  reaches 500 m at about 450 m/s). Fire control aims with each round's own flight table.
+- **Tracers like the real thing.** Only tracer rounds glow in flight: one in five on machine-gun belts, every
+  tank round. NATO tracers burn red, Russian ones green.
+- **Suppression.** Rounds cracking past make soldiers drop, stop advancing and shoot worse; under heavy fire
+  they're pinned and keep their heads down. Fire superiority now wins fights.
+- **Wounds.** A hit can be a light wound (the soldier keeps fighting, slower), or take him out of the fight.
+- **Morale.** Casualties and sustained fire shake a platoon; a broken one runs for the rear (its markers turn
+  pale and the top bar counts who's running) and comes back once it recovers. Battles no longer always end
+  the same way.
+
+  ![The Russian platoon has broken: its last eight men, pale markers, run east past a burning T-90M](docs/images/v0.1.1_rout.png)
+- **Cover.** Soldiers in a fight look for a fold in the ground nearby that hides them but lets them shoot,
+  and crawl to it; moving under fire, they crouch.
+- **Battle runner** (for contributors): scenarios are JSON files (`game/data/scenarios/`), and
+  `cargo run -p warsim --bin battle` plays one hundreds of times and reports who wins and why. CI replays five
+  of them on every change, so a model change that alters outcomes shows up.
 
 ### v0.1.0 (2026-12-03): first fight
 
