@@ -366,14 +366,26 @@ pub fn load_map(dir: &Path) -> Result<Heightfield, String> {
         .iter()
         .map(|b| f32::from_le_bytes(*b))
         .collect();
-    Heightfield::new(
+    let mut terrain = Heightfield::new(
         meta.width,
         meta.depth,
         meta.cell_m,
         meta.origin_x,
         meta.origin_z,
         heights,
-    )
+    )?;
+    // What stands on the ground (woods, buildings), when mapforge has made it.
+    let o_path = dir.join("obstacles.u8");
+    if o_path.exists() {
+        let bytes = std::fs::read(&o_path).map_err(|e| format!("{}: {e}", o_path.display()))?;
+        terrain.set_obstacles(bytes).map_err(|e| {
+            format!(
+                "{}: {e} (a Git LFS pointer? run git lfs pull)",
+                o_path.display()
+            )
+        })?;
+    }
+    Ok(terrain)
 }
 
 /// The scenario JSON Schema (pretty JSON).

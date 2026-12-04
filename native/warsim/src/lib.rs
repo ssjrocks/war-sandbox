@@ -12,7 +12,7 @@ pub mod scenario;
 pub mod sim;
 
 pub use catalogue::Catalogue;
-pub use heightfield::Heightfield;
+pub use heightfield::{Heightfield, Obstacle};
 pub use sim::{Event, ImpactKind, Order, Sim, SimConfig, Stats};
 
 /// Crate version, shown in the game and in error reports.

@@ -130,20 +130,27 @@ impl Sim {
     /// How well observer `i` can see `target`: 0 = not at all, else the share of its reach that
     /// still works (1 in the clear, `thermal_through_smoke` through smoke with thermal).
     pub(super) fn sight(&self, i: usize, target: usize) -> f32 {
+        self.sight_and_woods(i, target).0
+    }
+
+    /// `sight`, and how much of the view gets through woods (1 none in the way, falling to 0 at
+    /// `WOODS_OPAQUE_M` metres of them below the canopy).
+    pub(super) fn sight_and_woods(&self, i: usize, target: usize) -> (f32, f32) {
         let (eye, body) = (self.eye(i), self.centre(target));
-        if !self.terrain.line_of_sight(eye, body) {
-            return 0.0;
+        let woods = self.terrain.see_through(eye, body);
+        if woods <= 0.0 {
+            return (0.0, 0.0);
         }
         if !self.smoke_between(eye, body) {
-            return 1.0;
+            return (1.0, woods);
         }
         let thermal = self.types[self.units[i].ty]
             .sensors
             .contains(&Sensor::Thermal);
         if thermal {
-            self.cfg.sensors.thermal_through_smoke
+            (self.cfg.sensors.thermal_through_smoke, woods)
         } else {
-            0.0
+            (0.0, 0.0)
         }
     }
 
@@ -241,11 +248,12 @@ impl Sim {
         });
         for &(_, u) in near[..k_max].iter().take_while(|n| n.1 != u32::MAX) {
             self.stats.los_checks += 1;
-            let s = self.sight(i, u as usize);
+            let (s, woods) = self.sight_and_woods(i, u as usize);
             if s <= 0.0 {
                 continue;
             }
-            let rate = self.detection_rate(i, u as usize, s);
+            // Through woods a target is a glimpse between trunks: harder to make out.
+            let rate = self.detection_rate(i, u as usize, s) * woods * woods;
             let p = 1.0 - (-rate * c.scan_interval).exp();
             if self.rng.next_f32() < p {
                 if known.len() >= c.memory {

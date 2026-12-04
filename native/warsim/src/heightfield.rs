@@ -10,7 +10,21 @@ pub struct Heightfield {
     origin_x: f32,
     origin_z: f32,
     heights: Vec<f32>,
+    /// What stands on each sample's cell (empty: nothing): kind << 6 | height in whole metres,
+    /// kind 0 open, 1 woods, 2 building (mapforge's obstacles.u8).
+    obstacles: Vec<u8>,
 }
+
+/// What stands on the ground at a point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obstacle {
+    Open,
+    Woods,
+    Building,
+}
+
+/// Metres of woods below the canopy that a line of sight can't get through.
+pub const WOODS_OPAQUE_M: f32 = 30.0;
 
 impl Heightfield {
     /// `width` samples along X, `depth` along Z, `cell` metres apart, sample (0, 0) at
@@ -48,7 +62,45 @@ impl Heightfield {
             origin_x,
             origin_z,
             heights,
+            obstacles: Vec::new(),
         })
+    }
+
+    /// Adds what stands on the ground: one byte per sample, kind << 6 | height in metres (kind 0 open,
+    /// 1 woods, 2 building), row-major like the heights.
+    pub fn set_obstacles(&mut self, obstacles: Vec<u8>) -> Result<(), String> {
+        if obstacles.len() != self.width * self.depth {
+            return Err(format!(
+                "expected {} obstacle bytes for {}x{}, got {}",
+                self.width * self.depth,
+                self.width,
+                self.depth,
+                obstacles.len()
+            ));
+        }
+        self.obstacles = obstacles;
+        Ok(())
+    }
+
+    /// What stands at (x, z) and the height of its top above sea level (the nearest sample's cell).
+    pub fn obstacle_at(&self, x: f32, z: f32) -> (Obstacle, f32) {
+        if self.obstacles.is_empty() {
+            return (Obstacle::Open, f32::NEG_INFINITY);
+        }
+        let ix = ((x - self.origin_x) / self.cell)
+            .round()
+            .clamp(0.0, (self.width - 1) as f32) as usize;
+        let iz = ((z - self.origin_z) / self.cell)
+            .round()
+            .clamp(0.0, (self.depth - 1) as f32) as usize;
+        let i = iz * self.width + ix;
+        let b = self.obstacles[i];
+        let kind = match b >> 6 {
+            1 => Obstacle::Woods,
+            2 => Obstacle::Building,
+            _ => return (Obstacle::Open, f32::NEG_INFINITY),
+        };
+        (kind, self.heights[i] + (b & 63) as f32)
     }
 
     /// Grid centred on the world origin, heights from `f(x, z)` in world metres.
@@ -130,27 +182,89 @@ impl Heightfield {
     /// True if the straight line between two points stays above the terrain.
     /// Samples every half cell, so ridges narrower than that can be missed.
     pub fn line_of_sight(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        self.see_through(from, to) > 0.0
+    }
+
+    /// How much of a view from `from` to `to` gets through: 0 when the ground or a building is in the
+    /// way, else 1 less the share of `WOODS_OPAQUE_M` metres of woods (below the canopy) it crosses.
+    pub fn see_through(&self, from: [f32; 3], to: [f32; 3]) -> f32 {
         let dx = to[0] - from[0];
         let dz = to[2] - from[2];
         let dist = (dx * dx + dz * dz).sqrt();
         let steps = ((dist / (self.cell * 0.5)).ceil() as usize).max(1);
         let inv = 1.0 / steps as f32;
+        let step_m = dist * inv;
+        let mut woods = 0.0f32;
         for i in 1..steps {
             let t = i as f32 * inv;
             let x = from[0] + dx * t;
             let y = from[1] + (to[1] - from[1]) * t;
             let z = from[2] + dz * t;
             if self.height_at(x, z) > y {
-                return false;
+                return 0.0;
+            }
+            match self.obstacle_at(x, z) {
+                (Obstacle::Building, top) if y < top => return 0.0,
+                (Obstacle::Woods, top) if y < top => {
+                    woods += step_m;
+                    if woods >= WOODS_OPAQUE_M {
+                        return 0.0;
+                    }
+                }
+                _ => {}
             }
         }
-        true
+        1.0 - woods / WOODS_OPAQUE_M
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A flat 201 x 201 grid (1 m cells) with a 6 m building over x in [-5, 5], z in [-5, 5], and woods
+    /// 20 m tall over x in [`woods_from`, `woods_to`].
+    fn with_obstacles(woods_from: f32, woods_to: f32) -> Heightfield {
+        let mut h = Heightfield::flat(201, 201, 1.0, 0.0);
+        let mut o = vec![0u8; 201 * 201];
+        for iz in 0..201 {
+            for ix in 0..201 {
+                let (x, z) = (ix as f32 - 100.0, iz as f32 - 100.0);
+                if x.abs() <= 5.0 && z.abs() <= 5.0 {
+                    o[iz * 201 + ix] = (2 << 6) | 6;
+                } else if x >= woods_from && x <= woods_to {
+                    o[iz * 201 + ix] = (1 << 6) | 20;
+                }
+            }
+        }
+        h.set_obstacles(o).unwrap();
+        h
+    }
+
+    #[test]
+    fn buildings_block_and_woods_thin_the_view() {
+        let h = with_obstacles(30.0, 45.0);
+        assert_eq!(h.obstacle_at(0.0, 0.0), (Obstacle::Building, 6.0));
+        assert_eq!(h.obstacle_at(40.0, 50.0), (Obstacle::Woods, 20.0));
+        assert_eq!(h.obstacle_at(-50.0, 50.0).0, Obstacle::Open);
+        // Through the building at eye height: nothing; over its roof: clear.
+        assert_eq!(h.see_through([-50.0, 1.6, 0.0], [50.0, 1.6, 0.0]), 0.0);
+        assert_eq!(h.see_through([-50.0, 10.0, 0.0], [25.0, 10.0, 0.0]), 1.0); // short of the woods
+        // 15 m of woods (x 30 to 45) along a line clear of the building: half the view.
+        let v = h.see_through([0.0, 1.6, 50.0], [80.0, 1.6, 50.0]);
+        assert!((v - 0.5).abs() < 0.05, "{v}");
+        // Over the canopy: clear.
+        assert_eq!(h.see_through([0.0, 25.0, 50.0], [80.0, 25.0, 50.0]), 1.0);
+        // 40 m of woods: nothing.
+        let deep = with_obstacles(20.0, 60.0);
+        assert_eq!(deep.see_through([0.0, 1.6, 50.0], [80.0, 1.6, 50.0]), 0.0);
+        assert!(!deep.line_of_sight([0.0, 1.6, 50.0], [80.0, 1.6, 50.0]));
+        assert!(
+            Heightfield::flat(3, 3, 1.0, 0.0)
+                .set_obstacles(vec![0; 8])
+                .is_err()
+        );
+    }
 
     #[test]
     fn rejects_bad_input() {

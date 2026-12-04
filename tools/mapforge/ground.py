@@ -11,6 +11,11 @@ The Copernicus DEM is a surface model: forest canopy and roofs are part of its "
            started from is kept in build/cache/dsm/<name>.f32, so the step can run again.
   canopy   canopy.u8: what was taken off (surface - ground), in quarter metres (0-63.75 m), for line
            of sight through woods and buildings.
+  obstacles obstacles.u8: what stands on each height cell, for the simulation's line of sight and
+           rounds: kind in the top two bits (0 open, 1 woods, 2 building) and height in whole metres
+           in the low six (0-63). Woods are tree cells with 3 m or more of canopy, at the canopy's
+           height; buildings come from their OSM footprints at their OSM heights (single houses are
+           too small for the 30 m surface model to show).
   trees    trees.f32: one tree about every --tree-spacing metres (jittered) on WorldCover tree cells
            where the canopy is over 3 m, as float32 (x, z, height) triples; height from the canopy.
   colour   colour.png: an RGBA tint per height sample for the terrain (Terrain3D's colour map: RGB
@@ -157,6 +162,19 @@ def main() -> None:
     trees.tofile(map_dir / "trees.f32")
     np.round(canopy * 4.0).astype(np.uint8).tofile(map_dir / "canopy.u8")
 
+    # Obstacles: woods from the canopy, then buildings (their own heights) over them.
+    woods_cells = ((cover_h == 10) | woods) & (canopy >= 3.0)
+    kind = np.where(woods_cells, 1, 0).astype(np.uint8)
+    height = np.where(woods_cells, np.round(canopy), 0).astype(np.int32)
+    shapes = [({"type": "Polygon", "coordinates": [b["points"]]}, int(min(round(b["height"]), 63)))
+              for b in feats["buildings"] if len(b["points"]) >= 4]
+    if shapes:
+        bh = rasterize(shapes, out_shape=(n, n), transform=tf, all_touched=False, dtype=np.int32)
+        kind = np.where(bh > 0, 2, kind).astype(np.uint8)
+        height = np.where(bh > 0, bh, height)
+    obstacles = (kind << 6) | np.clip(height, 0, 63).astype(np.uint8)
+    obstacles.astype(np.uint8).tofile(map_dir / "obstacles.u8")
+
     # Colour map: land cover tint, then water and roads on top.
     rgb = np.ones((n, n, 3), dtype=np.float64)
     for code, tint in TINT.items():
@@ -178,6 +196,10 @@ def main() -> None:
     meta["surface"] = "DTM: forest canopy and buildings taken off by mapforge's ground.py (canopy.u8 holds what was)"
     meta["canopy"] = {"file": "canopy.u8", "scale_m": 0.25, "note": "surface minus ground, quarter metres"}
     meta["colour"] = {"file": "colour.png", "note": "Terrain3D colour map: RGB tint (grass white), alpha 0.5"}
+    meta["obstacles"] = {
+        "file": "obstacles.u8", "encoding": "kind << 6 | height_m; kind 0 open, 1 woods, 2 building",
+        "woods_share": round(float((kind == 1).mean()), 3), "building_share": round(float((kind == 2).mean()), 4),
+    }
     meta["trees"] = {"file": "trees.f32", "count": int(len(trees)), "spacing_m": sp,
                      "note": "float32 x, z, height (metres) per tree"}
     meta["ground_stats"] = {

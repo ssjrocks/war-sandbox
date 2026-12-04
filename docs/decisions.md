@@ -2,6 +2,32 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: Phase 4 step 3a, woods and buildings in the simulation
+
+Code: `Heightfield::set_obstacles` / `obstacle_at` / `see_through` in `native/warsim/src/heightfield.rs`; obstacles in
+`tools/mapforge/ground.py`; spotting in `sim/sensors.rs`; rounds in `update_projectiles`.
+- **Data**: `obstacles.u8`, one byte per height sample: the kind in the top two bits (open, woods, building) and the
+  height in whole metres.
+  - Woods are tree cells with at least 3 m of canopy, at the canopy's height: 13 % of suwalki_4km.
+  - Buildings are burned in from OSM footprints at OSM heights (1.8 %), since single houses don't show in the 30 m
+    surface model.
+  - The battle runner and the game load it when a map has one.
+- **Line of sight** becomes a visibility from 0 to 1:
+  - 0 when the ground or a building is in the way;
+  - 1 less the share of 30 m of woods crossed below the canopy, so 30 m of trees blocks it;
+  - views over the canopy or a roof are clear.
+  - `line_of_sight` (blasts, cover, the sensors' first check) asks "does anything get through".
+- **Spotting**: detection is multiplied by the woods visibility squared. A rifleman 10 m inside a wood took more
+  than 1.5 times as long to be spotted from 200 m over 20 seeds, and 50 m in he wasn't seen at all. Smoke keeps its
+  own rule (only thermal sights see through).
+- **Rounds** stop on buildings. Below a wood's canopy each metre has a 1 % chance of hitting a trunk, so about 100 m
+  of woods on average. High explosive bursts where it strikes. In one run of the Sejny convoy, 172 rounds ended on
+  buildings or trees, against 729 in the ground.
+- **Cost**: 20 runs of the demo take 1.8 s instead of about 1 s; each line-of-sight step now reads the obstacle
+  grid too.
+- **Not yet**: units still walk and drive through buildings and woods at full speed (pathfinding and going through
+  woods are next), and nobody takes cover behind a building on purpose.
+
 ## 2026-12-04: Phase 4 step 2b, trees and buildings
 
 Code: `game/scripts/world/map_dressing.gd`; the tree list in `tools/mapforge/ground.py`.
