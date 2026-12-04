@@ -1,0 +1,19 @@
+{
+  "id": "us_tank_company",
+  "name": "US tank company (14 M1A2)",
+  "faction": "nato",
+  "subunits": [
+    {
+      "orbat": "us_tank_platoon",
+      "count": 3
+    }
+  ],
+  "units": [
+    {
+      "unit": "m1a2_sepv3",
+      "count": 2
+    }
+  ],
+  "frontage_m": 1200,
+  "notes": "Three platoons of four and the commander's and executive officer's tanks behind."
+}

@@ -1,0 +1,21 @@
+{
+  "id": "ru_motor_rifle_section",
+  "name": "Russian motor rifle section, dismounted",
+  "faction": "ru",
+  "units": [
+    {
+      "unit": "ru_rifleman",
+      "count": 5
+    },
+    {
+      "unit": "ru_grenadier",
+      "count": 1
+    },
+    {
+      "unit": "ru_machine_gunner",
+      "count": 1
+    }
+  ],
+  "frontage_m": 50,
+  "notes": "The dismounts of one BTR or BMP: machine gunner, RPG grenadier and riflemen."
+}

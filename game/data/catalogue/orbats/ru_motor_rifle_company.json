@@ -1,0 +1,13 @@
+{
+  "id": "ru_motor_rifle_company",
+  "name": "Russian motor rifle company, dismounted (3 platoons)",
+  "faction": "ru",
+  "subunits": [
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "count": 3
+    }
+  ],
+  "frontage_m": 800,
+  "notes": "Three dismounted platoons side by side; headquarters and support not modelled."
+}

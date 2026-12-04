@@ -2,6 +2,35 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 4, saving and loading scenarios; ORBATs from squad to company
+
+Code: `Scenario::snapshot` / `to_json` and `spawn_force` in `native/warsim/src/scenario.rs`; ORBAT `subunits` in
+`catalogue.rs`; Save / Load in the game's top bar; `--scenario=PATH`.
+- **ORBATs nest**: an ORBAT can have `subunits`, placed side by side across its frontage, each its own group. Its own
+  `units` then form a headquarters 120 m behind. New templates:
+  - US: rifle squad (9), tank platoon (4), rifle company (3 platoons), tank company (3 platoons and 2 HQ tanks).
+  - Russia: motor rifle section (7), tank platoon (3), dismounted motor rifle company (3 platoons), tank company
+    (3 platoons and 1 HQ tank).
+  - The palette shows each ORBAT's full count.
+- **A force can be several groups** (a company): its name, rules, mode and orders go to each. Each group's moves are
+  shifted by where it stands in the force, so the platoons keep their places instead of converging on one line.
+  Triggers act on every group of a named force (losses count them together).
+- **Forces given unit by unit**: `units: [{unit, at, facing_deg}]` makes one group of exactly those units. That's
+  how saves record whatever was placed in the game.
+- **Snapshot**:
+  - Each group becomes a force of its units where they are now, with its order, the rest of its script (the current
+    move cut to the points not yet reached), rules, name and mode.
+  - Riders become forces `mounted_in` their carriers' group, which gets a name if it had none.
+  - Reserves stay reserves. Triggers that can still fire are kept; flags already set come back as triggers that set
+    them at time 0.
+  - Wounds, suppression and ammunition used aren't kept.
+  - A round trip restores every unit to the metre, riders in their carriers.
+- **Game**:
+  - Save writes the battle as it stands to a JSON file (dialogs open in `user://scenarios`).
+  - Load starts a battle from a file by reloading the scene with it, as `--scenario=PATH` does at startup.
+  - Only scenarios on a real map can be played in the game; flat ones are for the battle runner, and the game says
+    so.
+
 ## 2026-12-04: Phase 3 step 3, mixed mode
 
 Code: `AfterOrders` and `Sim::set_group_mode` in `native/warsim/src/sim/orders.rs`; force `strict` and `after_orders`.

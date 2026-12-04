@@ -80,6 +80,11 @@ impl Sim {
         self.team_roe[t] = settings.over(Roe::default());
     }
 
+    /// A side's rules (the defaults for its groups and units).
+    pub fn team_roe(&self, team: u8) -> Roe {
+        self.team_roe[team.min(1) as usize]
+    }
+
     pub fn set_group_roe(&mut self, group: u32, settings: RoeSettings) {
         if let Some(g) = self.groups.get_mut(group as usize) {
             g.roe = settings;

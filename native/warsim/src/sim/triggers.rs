@@ -162,15 +162,28 @@ impl Sim {
         self.flags.contains(flag)
     }
 
+    /// Flags set so far, sorted.
+    pub fn flags(&self) -> Vec<String> {
+        let mut f: Vec<String> = self.flags.iter().cloned().collect();
+        f.sort();
+        f
+    }
+
+    /// Forces still held back.
+    pub fn reserves(&self) -> &[Force] {
+        &self.reserves
+    }
+
     /// Set when a trigger ended the battle.
     pub fn outcome(&self) -> Option<Outcome> {
         self.outcome
     }
 
-    fn named_group(&self, name: &str) -> Option<usize> {
-        self.groups
-            .iter()
-            .position(|g| !name.is_empty() && g.name == name)
+    /// The groups of the force named `name` (a company is several).
+    fn named_groups(&self, name: &str) -> Vec<usize> {
+        (0..self.groups.len())
+            .filter(|g| !name.is_empty() && self.groups[*g].name == name)
+            .collect()
     }
 
     fn holds(&self, c: &Condition) -> bool {
@@ -194,11 +207,13 @@ impl Sim {
                     .count() as u32
                     >= *count
             }
-            Condition::Losses { force, share } => self.named_group(force).is_some_and(|g| {
-                let g = &self.groups[g];
-                g.casualties as f32 >= share * g.start_strength.max(1) as f32
-            }),
-            Condition::Detected { force } => self.named_group(force).is_some_and(|g| {
+            Condition::Losses { force, share } => {
+                let gs = self.named_groups(force);
+                let lost: u32 = gs.iter().map(|g| self.groups[*g].casualties).sum();
+                let strength: u32 = gs.iter().map(|g| self.groups[*g].start_strength).sum();
+                !gs.is_empty() && lost as f32 >= share * strength.max(1) as f32
+            }
+            Condition::Detected { force } => self.named_groups(force).iter().any(|&g| {
                 let other = (1 - self.groups[g].team.min(1)) as usize;
                 self.groups[g].members.iter().any(|m| {
                     self.spotted[other]
@@ -206,7 +221,7 @@ impl Sim {
                         .is_some_and(|t| self.time - t < 10.0)
                 })
             }),
-            Condition::Fired { force } => self.named_group(force).is_some_and(|g| {
+            Condition::Fired { force } => self.named_groups(force).iter().any(|&g| {
                 self.groups[g]
                     .members
                     .iter()
@@ -244,24 +259,30 @@ impl Sim {
     }
 
     fn act(&mut self, a: &Action) -> Result<(), String> {
-        let group = |sim: &Sim, name: &str| {
-            sim.named_group(name)
-                .ok_or_else(|| format!("no force named '{name}'"))
+        let groups = |sim: &Sim, name: &str| {
+            let gs = sim.named_groups(name);
+            if gs.is_empty() {
+                Err(format!("no force named '{name}'"))
+            } else {
+                Ok(gs)
+            }
         };
         match a {
             Action::SetFlag(f) => self.set_flag(f),
             Action::Roe { force, roe } => {
-                let g = group(self, force)?;
-                let cur = self.groups[g].roe;
-                self.groups[g].roe = RoeSettings {
-                    fire: roe.fire.or(cur.fire),
-                    max_range_m: roe.max_range_m.or(cur.max_range_m),
-                    retreat_at: roe.retreat_at.or(cur.retreat_at),
-                };
+                for g in groups(self, force)? {
+                    let cur = self.groups[g].roe;
+                    self.groups[g].roe = RoeSettings {
+                        fire: roe.fire.or(cur.fire),
+                        max_range_m: roe.max_range_m.or(cur.max_range_m),
+                        retreat_at: roe.retreat_at.or(cur.retreat_at),
+                    };
+                }
             }
             Action::Orders { force, tasks } => {
-                let g = group(self, force)?;
-                self.set_group_script(g as u32, tasks.clone())?;
+                for g in groups(self, force)? {
+                    self.set_group_script(g as u32, tasks.clone())?;
+                }
             }
             Action::Activate(name) => {
                 let k = self

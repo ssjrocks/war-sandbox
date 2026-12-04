@@ -804,6 +804,24 @@ impl Sim {
         Ok(i)
     }
 
+    /// Spawns units as one group: (type id, x, z, heading) each.
+    pub fn spawn_group(
+        &mut self,
+        team: u8,
+        units: &[(&str, f32, f32, f32)],
+    ) -> Result<Vec<u32>, String> {
+        for (ty, ..) in units {
+            self.type_by_id(ty)
+                .ok_or_else(|| format!("unknown unit type '{ty}'"))?;
+        }
+        let at = units.first().map_or([0.0, 0.0], |u| [u.1, u.2]);
+        let group = self.new_group(team, at);
+        units
+            .iter()
+            .map(|(ty, x, z, h)| self.spawn_into(ty, team, *x, *z, *h, group))
+            .collect()
+    }
+
     /// Spawns an ORBAT template in a line across its frontage, centred on (x, z), facing `heading`.
     pub fn spawn_orbat(
         &mut self,
@@ -819,21 +837,52 @@ impl Sim {
             .get(orbat_id)
             .ok_or_else(|| format!("unknown ORBAT '{orbat_id}'"))?
             .clone();
+        let right = [heading.cos(), -heading.sin()]; // (x, z) of the unit's right-hand side
+        let mut ids = Vec::new();
+        // Subunits side by side across the frontage, each its own group(s).
+        let subs: Vec<&str> = orbat
+            .subunits
+            .iter()
+            .flat_map(|s| std::iter::repeat_n(s.orbat.as_str(), s.count as usize))
+            .collect();
+        for (k, sub) in subs.iter().enumerate() {
+            let along =
+                -orbat.frontage_m * 0.5 + orbat.frontage_m * (k as f32 + 0.5) / subs.len() as f32;
+            ids.extend(self.spawn_orbat(
+                sub,
+                team,
+                x + right[0] * along,
+                z + right[1] * along,
+                heading,
+            )?);
+        }
         let list: Vec<&str> = orbat
             .units
             .iter()
             .flat_map(|e| std::iter::repeat_n(e.unit.as_str(), e.count as usize))
             .collect();
+        if list.is_empty() {
+            return Ok(ids);
+        }
+        // A formation's own units; with subunits in front, these are its headquarters 120 m behind.
+        let (x, z, frontage) = if subs.is_empty() {
+            (x, z, orbat.frontage_m)
+        } else {
+            let (s, c) = heading.sin_cos(); // forward is (-sin, -cos)
+            (
+                x + s * 120.0,
+                z + c * 120.0,
+                (list.len() as f32 * 25.0).min(orbat.frontage_m),
+            )
+        };
         let n = list.len().max(1) as f32;
-        let right = [heading.cos(), -heading.sin()]; // (x, z) of the unit's right-hand side
-        let mut ids = Vec::with_capacity(list.len());
         for ty in &list {
             self.type_by_id(ty)
                 .ok_or_else(|| format!("ORBAT '{orbat_id}': unknown unit type '{ty}'"))?;
         }
         let group = self.new_group(team, [x, z]);
         for (k, ty) in list.iter().enumerate() {
-            let along = -orbat.frontage_m * 0.5 + orbat.frontage_m * (k as f32 + 0.5) / n;
+            let along = -frontage * 0.5 + frontage * (k as f32 + 0.5) / n;
             let jitter = [self.rng.range(-2.0, 2.0), self.rng.range(-2.0, 2.0)];
             let px = x + right[0] * along + jitter[0];
             let pz = z + right[1] * along + jitter[1];

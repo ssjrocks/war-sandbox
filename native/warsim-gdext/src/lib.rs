@@ -713,6 +713,38 @@ impl WarSim {
         }
     }
 
+    /// The battle as it stands, as scenario JSON to save (see `Scenario::snapshot`), on the real map
+    /// `map_name`. Empty without a world.
+    #[func]
+    fn snapshot_json(
+        &self,
+        name: GString,
+        map_name: GString,
+        centre: Vector2,
+        duration_s: f32,
+    ) -> GString {
+        let Some(sim) = self.sim.as_ref() else {
+            return GString::new();
+        };
+        let name = name.to_string();
+        let id: String = name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let s = Scenario::snapshot(
+            sim,
+            &id,
+            &name,
+            warsim::scenario::MapRef::Real {
+                name: map_name.to_string(),
+            },
+            [centre.x, centre.y],
+            duration_s,
+        );
+        GString::from(s.to_json().as_str())
+    }
+
     /// A scenario trigger: {name, message (its first message action, or ""), fired_at (game
     /// seconds, -1 if it hasn't fired)}.
     #[func]
@@ -782,7 +814,7 @@ impl WarSim {
             d.set("id", o.id.as_str());
             d.set("name", o.name.as_str());
             d.set("faction", o.faction.as_str());
-            d.set("units", o.units.iter().map(|e| e.count as i64).sum::<i64>());
+            d.set("units", cat.orbat_size(&o.id) as i64);
             out.push(&d.to_variant());
         }
         out

@@ -306,18 +306,58 @@ pub struct OrbatEntry {
     pub count: u32,
 }
 
-/// A formation template, e.g. a rifle platoon.
+/// Smaller formations inside a bigger one (a company's platoons), each its own group.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrbatSub {
+    pub orbat: String,
+    pub count: u32,
+}
+
+/// A formation template, e.g. a rifle platoon, or a company made of platoons.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Orbat {
     pub id: String,
     pub name: String,
     pub faction: String,
+    /// Units of the formation itself (a platoon's soldiers, a company's headquarters).
+    #[serde(default)]
     pub units: Vec<OrbatEntry>,
+    /// Sub-formations, placed side by side across the frontage, each a group of its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subunits: Vec<OrbatSub>,
     /// Frontage of the formation's line, metres.
     pub frontage_m: f32,
     #[serde(default)]
     pub notes: String,
+}
+
+impl Catalogue {
+    /// How deep an ORBAT's subunits nest (stops counting past 5, so a loop ends).
+    fn orbat_depth(&self, id: &str, depth: u32) -> u32 {
+        if depth > 5 {
+            return depth;
+        }
+        self.orbats.get(id).map_or(depth, |o| {
+            o.subunits
+                .iter()
+                .map(|s| self.orbat_depth(&s.orbat, depth + 1))
+                .max()
+                .unwrap_or(depth)
+        })
+    }
+
+    /// Every unit in an ORBAT, subunits included.
+    pub fn orbat_size(&self, id: &str) -> u32 {
+        self.orbats.get(id).map_or(0, |o| {
+            o.units.iter().map(|e| e.count).sum::<u32>()
+                + o.subunits
+                    .iter()
+                    .map(|s| s.count * self.orbat_size(&s.orbat))
+                    .sum::<u32>()
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -489,6 +529,26 @@ impl Catalogue {
             bad(
                 !self.factions.contains_key(&o.faction),
                 format!("orbat {}: unknown faction '{}'", o.id, o.faction),
+            );
+            bad(
+                o.units.is_empty() && o.subunits.is_empty(),
+                format!("orbat {}: no units or subunits", o.id),
+            );
+            for s in &o.subunits {
+                match self.orbats.get(&s.orbat) {
+                    None => bad(
+                        true,
+                        format!("orbat {}: unknown subunit '{}'", o.id, s.orbat),
+                    ),
+                    Some(sub) => bad(
+                        sub.faction != o.faction,
+                        format!("orbat {}: {} is not {}", o.id, sub.id, o.faction),
+                    ),
+                }
+            }
+            bad(
+                self.orbat_depth(&o.id, 0) > 4,
+                format!("orbat {}: subunits nest too deep (or loop)", o.id),
             );
             for e in &o.units {
                 match self.units.get(&e.unit) {

@@ -9,6 +9,8 @@ signal speed_requested(index: int)  ## -1 = toggle pause
 ## Rules of engagement for the selection: fire 0 free / 1 tight / 2 return fire / 3 hold; max range
 ## (0 = no limit); pull back at casualty share (1 = never). -1 leaves a field as it is.
 signal roe_requested(fire: int, max_range_m: float, retreat_at: float)
+signal save_requested(path: String)
+signal load_requested(path: String)
 
 const ROE_FIRE := ["Free", "Tight", "Return fire", "Hold"]
 const ROE_FIRE_TIPS := ["Engage any enemy spotted", "Only enemies made out as hostile (close) or shooting at us",
@@ -19,6 +21,9 @@ const ROE_RETREATS := [1.0, 0.5, 0.25]
 const HELP := """Camera: WASD pan · Q/E turn · R/F tilt · wheel zoom · middle-drag orbit (Shift: pan)
 Units: left click / drag to select · right click to move (Shift: add a waypoint) · H hold · G advance · M get in · U get out · Esc deselect
 Time: Space pause · 1 slow · 2 normal · 3 fast · 4 faster · Tab hides the panel · V fog of war"""
+
+## Where the Save and Load dialogs open.
+const SCENARIO_DIR := "user://scenarios"
 
 var team := 0
 var _list: ItemList
@@ -108,9 +113,35 @@ func _build_top_bar() -> void:
 		b.pressed.connect(func() -> void: speed_requested.emit(k - 1))
 		row.add_child(b)
 		_speed_buttons.append(b)
+	for k in 2:
+		var b := Button.new()
+		b.text = ["Save", "Load"][k]
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = ["Save the battle as it stands to a scenario file", "Start a battle from a scenario file"][k]
+		b.pressed.connect(_ask_file.bind(k == 0))
+		row.add_child(b)
 	_status = Label.new()
 	row.add_child(_status)
 	add_child(bar)
+
+
+## A file dialog for saving (or loading) a scenario; the choice goes out as save_requested /
+## load_requested.
+func _ask_file(saving: bool) -> void:
+	var d := FileDialog.new()
+	d.file_mode = FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE
+	d.access = FileDialog.ACCESS_FILESYSTEM
+	d.filters = PackedStringArray(["*.json ; Scenario"])
+	d.current_dir = ProjectSettings.globalize_path(SCENARIO_DIR)
+	DirAccess.make_dir_recursive_absolute(SCENARIO_DIR)
+	if saving:
+		d.current_file = "battle.json"
+	d.file_selected.connect(func(path: String) -> void:
+		(save_requested if saving else load_requested).emit(path)
+		d.queue_free())
+	d.canceled.connect(d.queue_free)
+	add_child(d)
+	d.popup_centered_ratio(0.6)
 
 
 func _build_roe_panel() -> void:

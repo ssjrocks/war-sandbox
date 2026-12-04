@@ -1,0 +1,21 @@
+{
+  "id": "us_rifle_squad",
+  "name": "US rifle squad",
+  "faction": "nato",
+  "units": [
+    {
+      "unit": "us_rifleman",
+      "count": 5
+    },
+    {
+      "unit": "us_rifleman_at",
+      "count": 2
+    },
+    {
+      "unit": "us_machine_gunner",
+      "count": 2
+    }
+  ],
+  "frontage_m": 60,
+  "notes": "Two fire teams (team leader, automatic rifleman, grenadier, rifleman with an AT4) and a squad leader; automatic riflemen drawn as machine gunners."
+}

@@ -1,0 +1,12 @@
+{
+  "id": "us_tank_platoon",
+  "name": "US tank platoon (4 M1A2)",
+  "faction": "nato",
+  "units": [
+    {
+      "unit": "m1a2_sepv3",
+      "count": 4
+    }
+  ],
+  "frontage_m": 300
+}
