@@ -3,7 +3,12 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 2 (real combat model), in progress
+## Current phase: 3 (scenario editor and scripting), starting
+
+Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 3). Done when: a "convoy ambush" and a "company attack on a village" are
+built in-game, saved and reloaded.
+
+## Phase 2: done (v0.2.0, real combat model)
 
 | Phase 2 step | State |
 |---|---|
@@ -14,7 +19,13 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | Done (`sim/armour.rs`, `sim/damage.rs`), with AT4 / RPG-7 and target lead |
 | 6. ROE with inheritance (team, group, unit) and its panel | Done (`sim/roe.rs`, panel bottom-left for a selection) |
 | 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | Done (`sim/group_ai.rs`, value-based targets); panel says what a unit is doing |
-| 8. Release v0.2.0 (v0.1.x releases along the way) | Next |
+| 8. Release v0.2.0 (v0.1.x releases along the way) | Done: v0.1.1, v0.1.2, v0.2.0 |
+
+**Open from Phase 2** (none block Phase 3):
+- Bounds go straight at the enemy, not via dips and crests; machine guns aren't kept back as the base of fire;
+  tanks and infantry don't coordinate.
+- Armour values are rough open-source estimates; explosions and tank kills look plain.
+- No buildings or forest yet (LOS and cover are terrain only); the demo leans to Red (about 30/65).
 
 ## Phase 1: done (v0.1.0, first fight)
 
@@ -36,7 +47,7 @@ Phase 0 (foundation, v0.0.1 to v0.0.3) is done: see the release notes in README.
 - No run animation or firing animation beyond a recoil shove; soldiers have no clothes or gear models yet.
 - The map's elevation is a surface model: forest canopy is part of the ground (sim and render).
 
-**Next: Phase 2, real combat model** (see BUILD_PLAN.md). Releases follow [RELEASING.md](RELEASING.md).
+Releases follow [RELEASING.md](RELEASING.md).
 
 ## Battle statistics
 
