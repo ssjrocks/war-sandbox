@@ -20,7 +20,112 @@ pub enum Side {
     Red,
 }
 
+impl Trigger {
+    /// A trigger from JSON (as in a scenario's `triggers`).
+    pub fn from_json(text: &str) -> Result<Trigger, String> {
+        let t: Trigger = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        for a in &t.actions {
+            if let Action::Orders { tasks, .. } = a {
+                for task in tasks {
+                    task.check()?;
+                }
+            }
+        }
+        Ok(t)
+    }
+
+    /// Force names it refers to, in its condition and actions.
+    pub fn forces(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        self.when.forces(&mut out);
+        for a in &self.actions {
+            match a {
+                Action::Roe { force, .. } | Action::Orders { force, .. } => out.push(force.clone()),
+                Action::Activate(n) => out.push(n.clone()),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// "when → do" in a few words, for lists.
+    pub fn describe(&self) -> String {
+        let acts: Vec<String> = self.actions.iter().map(Action::describe).collect();
+        format!(
+            "{} → {}",
+            self.when.describe(),
+            if acts.is_empty() {
+                "nothing".into()
+            } else {
+                acts.join(", ")
+            }
+        )
+    }
+}
+
+impl Action {
+    pub fn describe(&self) -> String {
+        match self {
+            Action::SetFlag(f) => format!("set flag {f}"),
+            Action::Roe { force, roe } => match roe.fire {
+                Some(f) => format!("{force}: {f:?}").to_lowercase(),
+                None => format!("{force}: new rules"),
+            },
+            Action::Orders { force, tasks } => format!("{force}: {} new orders", tasks.len()),
+            Action::Activate(n) => format!("bring in {n}"),
+            Action::Message(m) => format!("\"{m}\""),
+            Action::End { winner } => match winner {
+                Some(Side::Blue) => "Blue wins".into(),
+                Some(Side::Red) => "Red wins".into(),
+                None => "draw".into(),
+            },
+        }
+    }
+}
+
 impl Condition {
+    pub fn describe(&self) -> String {
+        match self {
+            Condition::TimeS(s) => format!("at {s:.0} s"),
+            Condition::Area {
+                radius_m,
+                side,
+                count,
+                ..
+            } => format!("{count} {side:?} in a {radius_m:.0} m area").to_lowercase(),
+            Condition::Losses { force, share } => format!("{force} loses {:.0} %", share * 100.0),
+            Condition::Detected { force } => format!("{force} seen"),
+            Condition::Fired { force } => format!("{force} fires"),
+            Condition::Flag(f) => format!("flag {f}"),
+            Condition::All(cs) => cs
+                .iter()
+                .map(Condition::describe)
+                .collect::<Vec<_>>()
+                .join(" and "),
+            Condition::Any(cs) => cs
+                .iter()
+                .map(Condition::describe)
+                .collect::<Vec<_>>()
+                .join(" or "),
+            Condition::Not(c) => format!("not ({})", c.describe()),
+        }
+    }
+
+    /// The areas in this condition: (centre, radius, side).
+    pub fn areas(&self, out: &mut Vec<([f32; 2], f32, Side)>) {
+        match self {
+            Condition::Area {
+                centre,
+                radius_m,
+                side,
+                ..
+            } => out.push((*centre, *radius_m, *side)),
+            Condition::All(cs) | Condition::Any(cs) => cs.iter().for_each(|c| c.areas(out)),
+            Condition::Not(c) => c.areas(out),
+            _ => {}
+        }
+    }
+
     /// Names of the forces this condition refers to (added to `out`).
     pub fn forces(&self, out: &mut Vec<String>) {
         match self {
@@ -147,6 +252,29 @@ impl Sim {
 
     pub fn triggers(&self) -> &[TriggerState] {
         &self.triggers
+    }
+
+    /// Adds one trigger (the editor), refusing names of forces that aren't in the battle (reserves
+    /// count for `activate`).
+    pub fn add_trigger(&mut self, t: Trigger) -> Result<(), String> {
+        for n in t.forces() {
+            let known = !self.named_groups(&n).is_empty()
+                || self
+                    .reserves
+                    .iter()
+                    .any(|f| f.name.as_deref() == Some(n.as_str()));
+            if !known {
+                return Err(format!("no force named '{n}'"));
+            }
+        }
+        self.add_triggers(vec![t]);
+        Ok(())
+    }
+
+    pub fn remove_trigger(&mut self, index: usize) {
+        if index < self.triggers.len() {
+            self.triggers.remove(index);
+        }
     }
 
     /// Holds forces back until a trigger activates them.

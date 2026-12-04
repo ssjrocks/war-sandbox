@@ -2,6 +2,25 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 5, editor tools (second part): triggers in the game
+
+Code: `game/scripts/ui/trigger_editor.gd`; area painting in `commander.gd`; `Sim::add_trigger` / `remove_trigger` and
+the `describe` / `areas` helpers in `sim/triggers.rs`.
+- **The Triggers button** opens a panel on the right. It lists the battle's triggers in words ("Red at the bridge:
+  1 red in a 40 m area → "Red is at the bridge""), greyed once fired, and has Delete.
+- **The form** builds one trigger:
+  - When: at a time, Blue or Red entering a painted area, a flag set, or a named force's losses ("convoy 50").
+  - Then: a message, a flag, a named force told to fire at will or hold fire, or the end of the battle (Blue,
+    Red, draw).
+  - Unknown force names are refused when added, as when a scenario loads.
+- **Area painting**: after "Paint the area", press at the centre and drag out the radius. While the panel is open,
+  areas are drawn as circles on the ground in their side's colour, faded once fired.
+- **Naming**: the panel names the selected unit's group, so triggers (and scripts' `mount`) can refer to it.
+- Saved scenarios keep the triggers added this way (a snapshot keeps triggers that can still fire).
+- The unit inspector hides while the panel is open; both live on the right.
+- **Not in the game yet**: combined conditions (all / any / not), several actions per trigger, and orders or reserves
+  given by triggers. Those still need the scenario file.
+
 ## 2026-12-04: Phase 3 step 5, editor tools (first part)
 
 Code: `native/warsim/src/sim/editing.rs`; editing in `game/scripts/ui/commander.gd`; inspector in `sandbox_ui.gd`.

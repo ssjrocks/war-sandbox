@@ -10,6 +10,7 @@ signal speed_requested(index: int)  ## -1 = toggle pause
 ## (0 = no limit); pull back at casualty share (1 = never). -1 leaves a field as it is.
 signal roe_requested(fire: int, max_range_m: float, retreat_at: float)
 signal save_requested(path: String)
+signal triggers_requested
 signal load_requested(path: String)
 
 const ROE_FIRE := ["Free", "Tight", "Return fire", "Hold"]
@@ -116,6 +117,12 @@ func _build_top_bar() -> void:
 		b.pressed.connect(func() -> void: speed_requested.emit(k - 1))
 		row.add_child(b)
 		_speed_buttons.append(b)
+	var trig := Button.new()
+	trig.text = "Triggers"
+	trig.focus_mode = Control.FOCUS_NONE
+	trig.tooltip_text = "Show the battle's triggers and add new ones"
+	trig.pressed.connect(func() -> void: triggers_requested.emit())
+	row.add_child(trig)
 	for k in 2:
 		var b := Button.new()
 		b.text = ["Save", "Load"][k]
