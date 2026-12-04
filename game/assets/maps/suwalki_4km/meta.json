@@ -51,5 +51,55 @@
       "z": -1640.0,
       "h": 161.00318908691406
     }
+  ],
+  "landcover": {
+    "file": "landcover.u8",
+    "cell_m": 4.0,
+    "width": 1024,
+    "depth": 1024,
+    "origin_x": -2048.0,
+    "origin_z": -2048.0,
+    "classes": {
+      "10": "trees",
+      "20": "shrubs",
+      "30": "grass",
+      "40": "crops",
+      "50": "built-up",
+      "60": "bare",
+      "70": "snow",
+      "80": "water",
+      "90": "wetland",
+      "95": "mangroves",
+      "100": "moss"
+    },
+    "source": "ESA WorldCover 10 m 2021 v200",
+    "shares": {
+      "10": 0.224,
+      "30": 0.446,
+      "40": 0.22,
+      "50": 0.082,
+      "60": 0.001,
+      "80": 0.007,
+      "90": 0.019
+    }
+  },
+  "features": {
+    "file": "features.json",
+    "counts": {
+      "roads": 786,
+      "rails": 0,
+      "buildings": 2198,
+      "water": 30,
+      "waterways": 145,
+      "barriers": 36,
+      "power": 4,
+      "woods": 121,
+      "landuse": 356
+    },
+    "osm_fetched": "2026-12-04"
+  },
+  "attribution_more": [
+    "Land cover: \u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, licensed CC BY 4.0",
+    "Map features: \u00a9 OpenStreetMap contributors, available under the Open Database Licence (ODbL 1.0), https://www.openstreetmap.org/copyright"
   ]
 }

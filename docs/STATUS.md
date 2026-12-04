@@ -3,9 +3,20 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 4 (real-world maps), next
+## Current phase: 4 (real-world maps), in progress
 
-Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 4).
+Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 4). Done when: picking a box gives a playable map, and a NATO vs
+Russia battle runs on it.
+
+| Phase 4 step | State |
+|---|---|
+| 1. mapforge: fetch, process, package, with attribution | Done for land cover and OSM features (`tools/mapforge/map_features.py`); suwalki_4km has them |
+| 2. Godot map loader: land-cover splat textures, vegetation, roads, water, buildings, walls, fences, power lines, bridges | Next |
+| 3. Sim map data: line of sight through buildings and forest, road graph and pathfinding, cover points | |
+| 4. Far terrain from a low-resolution DEM; optional 3D Tiles globe | |
+| 5. First real maps: an 8 × 8 km rural box in the Suwałki Gap, then a town map | |
+| 6. Damage and fortification tools: craters, ruins, wrecks, trenches, obstacles, minefields | |
+| 7. Release v0.4.0 | |
 
 ## Phase 3: done (v0.3.0, scenario editor and scripting)
 
@@ -119,6 +130,9 @@ tools/mapforge/.venv/bin/python -I tools/mapforge/dem_to_heightmap.py \
     --name suwalki_spike --lat 54.1067 --lon 23.3456 --size 8192 --cell 1
 godot --headless --path game --script res://tools/import_heightmap.gd -- \
     --in=../build/maps/suwalki_spike --out=res://maps/suwalki_spike
+tools/mapforge/.venv/bin/python -I tools/mapforge/map_features.py --map game/assets/maps/suwalki_4km   # land cover + OSM
+tools/mapforge/.venv/bin/python -I tools/mapforge/preview_features.py --map game/assets/maps/suwalki_4km \
+    --out build/maps/suwalki_4km_features.png                                  # check it lines up
 ```
 
 Spike D's models and animation (Blender extension MPFB 2.0.18 must be installed for the soldier:

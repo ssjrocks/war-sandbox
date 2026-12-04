@@ -2,6 +2,35 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 4 step 1, mapforge land cover and OpenStreetMap features
+
+Code: `tools/mapforge/map_features.py`, preview and check `preview_features.py`, offline tests `test_map_features.py`.
+- **Sources**, free and without accounts, cached in `build/cache/`:
+  - OpenStreetMap through the Overpass API: one query for the map's box plus 100 m. 3.5 MB for the 4 km Sejny
+    map. Busy-server answers (429, 502, 503, 504) are retried with growing waits. Requests carry a generic client
+    name.
+  - ESA WorldCover 2021 (10 m): only the map's window, read from the public cloud-optimised GeoTIFF with HTTP
+    range requests instead of downloading the 3° tile.
+- **Package** next to the heightmap:
+  - `landcover.u8`: WorldCover classes on the map's grid at 4 m, nearest class.
+  - `features.json`: OSM in map metres (x east, z south): roads with widths by type, rails, buildings with
+    heights (from `height`, or levels × 3 m + 2 m, or a default by type), water areas, waterways with widths,
+    walls, fences and hedges, power lines, woods and land use.
+  - `ATTRIBUTION.txt`.
+  - `meta.json` gains the land-cover grid, class shares and feature counts.
+  - Licences: the features are a derived ODbL database and the land cover is CC BY 4.0. The manifest now lists
+    each file of the map with its own source.
+- **suwalki_4km**:
+  - 786 road segments, 2,198 buildings (most of Sejny is in the box), 145 waterways, 30 water areas, 121 woods.
+  - Land cover: 45 % grass, 22 % trees, 22 % crops, 8 % built-up.
+- **Checks**:
+  - In the preview, buildings sit on built-up cover, and roads, streams and lakes line up with the land cover.
+  - 73 % of buildings stand on built-up cells. The rest are mostly lone farm buildings too small for WorldCover's
+    10 m classes.
+  - The offline tests check the projection's directions (north is -z, east is +x), heights and multipolygon
+    outer rings.
+- These files aren't in game builds yet; the game will load them in step 2.
+
 ## 2026-12-04: Phase 3 step 6, spectator v1
 
 Code: `game/scripts/ui/rts_camera.gd` (follow, orbit, free flight), `game/scripts/ui/spectator_overlay.gd`, the

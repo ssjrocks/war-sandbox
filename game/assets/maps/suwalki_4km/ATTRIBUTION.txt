@@ -1,0 +1,8 @@
+suwalki_4km: map data credits
+
+Elevation: Copernicus DEM GLO-30, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, licensed CC BY 4.0
+Map features: © OpenStreetMap contributors, available under the Open Database Licence (ODbL 1.0), https://www.openstreetmap.org/copyright
+
+features.json is a derived database of OpenStreetMap data and is available under the ODbL 1.0;
+landcover.u8 is derived from ESA WorldCover and is available under CC BY 4.0.
