@@ -1,0 +1,63 @@
+{
+  "id": "supported_attack",
+  "name": "Attack with tank support across open ground",
+  "description": "The same advance as advance_to_contact, with two M1A2 tanks bounding alongside the platoon: their guns and machine guns suppress and kill the dismounts that stop the infantry alone.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -800,
+        0
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "orbat": "us_tank_section",
+      "team": 0,
+      "at": [
+        -850,
+        60
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        400,
+        0
+      ],
+      "facing_deg": 270
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_win_share",
+      "min": 0.8
+    },
+    {
+      "metric": "blue_losses",
+      "max": 5
+    },
+    {
+      "metric": "red_losses",
+      "min": 12
+    },
+    {
+      "metric": "duration",
+      "max": 400
+    }
+  ]
+}

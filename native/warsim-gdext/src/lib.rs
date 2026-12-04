@@ -521,6 +521,16 @@ impl WarSim {
             .collect()
     }
 
+    /// What a unit is doing, in a word or two ("bounding forward", "covering the bound", "pinned
+    /// down"...).
+    #[func]
+    fn unit_activity(&self, index: i64) -> GString {
+        let Some(sim) = self.sim.as_ref() else {
+            return GString::new();
+        };
+        sim.activity(index.max(0) as usize).label().into()
+    }
+
     /// Catalogue type index of each unit (see type_info()).
     #[func]
     fn unit_types(&self) -> PackedInt32Array {

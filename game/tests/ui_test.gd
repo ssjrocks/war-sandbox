@@ -158,6 +158,8 @@ func _run() -> void:
 
 	# Rules of engagement for the selection: the panel shows them, buttons change them.
 	_check(ui._roe_panel.visible, "ROE panel shows for a selection")
+	await _frames(1)
+	_check(ui._activity.text.begins_with("Now: "), "panel says what the selection is doing (%s)" % ui._activity.text)
 	_check(ui._roe_fire[0].button_pressed, "fire at will by default")
 	ui._roe_fire[3].pressed.emit()
 	await _frames(2)
@@ -202,7 +204,12 @@ func _run() -> void:
 			heard = heard or (p as AudioStreamPlayer3D).playing
 		if heard:
 			break
-	_check(heard, "battle sounds play")
+	_check(heard, "battle sounds play (shots so far %d, alive blue %d red %d)" % [
+		int(sim.stats()["shots"]), sim.alive_count(0), sim.alive_count(1)])
+	if not heard:
+		var now_at: PackedVector3Array = sim.unit_positions()
+		for i in sim.unit_count():
+			print("  unit %d team %d at %s: %s" % [i, sim.unit_teams()[i], now_at[i], sim.unit_activity(i)])
 	await _key(KEY_SPACE)
 
 	# V steps the fog of war: what Blue sees, what Red sees, everything.

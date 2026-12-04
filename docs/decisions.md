@@ -2,6 +2,34 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 7, group AI
+
+Code: `native/warsim/src/sim/group_ai.rs`; target value in `update_targets` (`sim/mod.rs`).
+- **Tactics** for a group of two or more on `advance`, chosen every tick from the nearest enemy:
+  - Travelling (no contact): a line abreast, 8 m apart on foot and 40 m for vehicles.
+  - Bounding overwatch (shot at in the last 10 s, or anyone engaging): alternate bounds. One half runs to a line 40 m
+    past the group's most forward member while the other half lies prone and covers; they swap when 70 % have
+    arrived, or after 45 s.
+  - Within 150 m: assault if the enemy group is shaken, broken or mostly pinned. Stop and fight it out if anyone is
+    engaging or being shot at. Otherwise keep closing, because nobody can see anybody yet.
+- **Bound lines are fixed points** set when each bound starts. The first version measured them from the group's
+  centre every tick, so the goal moved away as the movers advanced; together with crouch-walking, 400 m took 15 min.
+  Rushes are at a run (1.8×), crouched only if rounds are close.
+- **Target value** (multiplies the squared distance, lower is first): vehicles 0.25 (for weapons that can hurt them),
+  a group shooting at us 0.5, machine gunners and anti-tank teams 0.6, prone targets 1.5, pinned targets 1.3.
+- **Defend and withdraw** were already there: holding soldiers go prone and look for cover (step 3), and groups pull
+  back at their ROE casualty limit or run when broken (steps 3 and 6).
+- **Effect**: `advance_to_contact` (one US platoon, unsupported, 1.2 km of open ground against a Russian platoon
+  lying in the open) now fails as doctrine says it should at even odds. Movers are seen at once and prone defenders
+  aren't, so Red wins 90 % with losses of 27 to 12. The old range (blue losses 2–20, red ≥ 8) described a slow
+  shuffle that never closed. The new `supported_attack` adds two M1A2s, and Blue wins every run without loss. The
+  defence pair still shows the ROE's effect. The demo went from 50/50 to about 30/65 for Red.
+- **Interface**: the ROE panel says what the first selected unit is doing ("bounding forward", "covering the bound",
+  "pinned down"...), from `Sim::activity`. The battle runner's `--trace S` prints every group's tactic, position,
+  morale and suppression every S seconds.
+- The UI test loads `tests/ui_test.gd` by path: a test that didn't compile used to stop `main.gd` loading and leave
+  the game idle until killed.
+
 ## 2026-12-04: Phase 2 step 6, rules of engagement
 
 Code: `native/warsim/src/sim/roe.rs`; game panel in `sandbox_ui.gd`.

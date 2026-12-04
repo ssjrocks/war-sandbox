@@ -13,8 +13,8 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 4. Sensors: detection, contact sharing, smoke, night/thermal, fog-of-war view | Done (`native/warsim/src/sim/sensors.rs`); fog of war on V |
 | 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | Done (`sim/armour.rs`, `sim/damage.rs`), with AT4 / RPG-7 and target lead |
 | 6. ROE with inheritance (team, group, unit) and its panel | Done (`sim/roe.rs`, panel bottom-left for a selection) |
-| 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | Next |
-| 8. Release v0.2.0 (v0.1.x releases along the way) | |
+| 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | Done (`sim/group_ai.rs`, value-based targets); panel says what a unit is doing |
+| 8. Release v0.2.0 (v0.1.x releases along the way) | Next |
 
 ## Phase 1: done (v0.1.0, first fight)
 
@@ -42,7 +42,8 @@ Phase 0 (foundation, v0.0.1 to v0.0.3) is done: see the release notes in README.
 
 `cargo run --release -p warsim --bin battle -- --runs 20 --check ../game/data/scenarios/regression/*.json
 ../game/data/scenarios/demo_sejny.json` (from `native/`) plays each scenario 20 times and checks its `expect`
-ranges; CI runs exactly this. Add `--json out.json` for per-run numbers. When a model change moves a
+ranges; CI runs exactly this. Add `--json out.json` for per-run numbers, or `--trace 30` to watch one run's groups
+(tactic, position, morale, suppression) every 30 s. When a model change moves a
 statistic on purpose, update the scenario's range in the same commit and say why.
 
 ## Screenshots and visual checks
