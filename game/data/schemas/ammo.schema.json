@@ -4,6 +4,17 @@
   "description": "A round of ammunition.",
   "type": "object",
   "properties": {
+    "blast": {
+      "description": "Blast and fragments where it bursts (high-explosive and multi-purpose rounds).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Blast"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "calibre_mm": {
       "type": "number",
       "format": "float"
@@ -31,13 +42,13 @@
       "type": "string"
     },
     "penetration_loss_per_km": {
-      "description": "Fraction of penetration lost per km of flight.",
+      "description": "Fraction of penetration lost per km of flight (kinetic penetrators).",
       "type": "number",
       "format": "float",
       "default": 0.0
     },
     "penetration_mm": {
-      "description": "Penetration in mm of rolled homogeneous armour at the muzzle; 0 = can't hurt armour.",
+      "description": "Penetration in mm RHA: for APFSDS and HE against the armour's `ke`, for HEAT against `ce`\n(APFSDS at the muzzle; HEAT doesn't fall off with range). 0 = can't hurt armour.",
       "type": "number",
       "format": "float",
       "default": 0.0
@@ -84,6 +95,25 @@
           "type": "string",
           "const": "he_frag"
         }
+      ]
+    },
+    "Blast": {
+      "description": "What a high-explosive round does around its burst: inside `lethal_radius_m` most exposed\nsoldiers are hit; fragments still reach out to `fragment_radius_m`, ever more thinly.",
+      "type": "object",
+      "properties": {
+        "fragment_radius_m": {
+          "type": "number",
+          "format": "float"
+        },
+        "lethal_radius_m": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lethal_radius_m",
+        "fragment_radius_m"
       ]
     },
     "Drag": {

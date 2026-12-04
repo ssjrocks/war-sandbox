@@ -62,6 +62,8 @@ func handle(events: PackedFloat32Array, now: float, listener: Vector3) -> void:
 			2:
 				if is_vehicle_unit.call(unit):
 					name = "explosion"
+			3:
+				name = "explosion"
 		if not name.is_empty() and _queue.size() < MAX_QUEUE:
 			_queue.append({"due": now + pos.distance_to(listener) / SPEED_OF_SOUND, "pos": pos, "name": name})
 		i += 9

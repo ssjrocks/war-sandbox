@@ -11,7 +11,7 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 2. Scenario format and headless battle runner, regression scenarios in CI | Done: `game/data/scenarios/`, `cargo run -p warsim --bin battle`; the game's demo is a scenario file |
 | 3. Infantry: groups, suppression, morale, wounds, stances, cover | Done (`native/warsim/src/sim/infantry.rs`); released in v0.1.1 |
 | 4. Sensors: detection, contact sharing, smoke, night/thermal, fog-of-war view | Done (`native/warsim/src/sim/sensors.rs`); fog of war on V |
-| 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | Next |
+| 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | Zones, ammo choice and HE done (`sim/armour.rs`); components, crew, kill states next |
 | 6. ROE with inheritance (team, group, unit) and its panel | |
 | 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | |
 | 8. Release v0.2.0 (v0.1.x releases along the way) | |

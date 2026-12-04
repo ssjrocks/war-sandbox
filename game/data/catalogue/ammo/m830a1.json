@@ -1,0 +1,21 @@
+{
+  "id": "m830a1",
+  "name": "120 mm M830A1 HEAT-MP-T",
+  "kind": "heat",
+  "calibre_mm": 120,
+  "muzzle_velocity_mps": 1410,
+  "drag": {
+    "model": "constant",
+    "k": 0.00015
+  },
+  "damage": 600,
+  "penetration_mm": 600,
+  "blast": {
+    "lethal_radius_m": 6,
+    "fragment_radius_m": 25
+  },
+  "sources": [
+    "https://en.wikipedia.org/wiki/M830",
+    "multi-purpose round: shaped charge plus fragmentation; armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

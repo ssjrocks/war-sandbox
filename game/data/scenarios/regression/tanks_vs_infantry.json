@@ -1,7 +1,7 @@
 {
   "id": "tanks_vs_infantry",
   "name": "Two T-90M against a rifle platoon with no anti-tank weapons",
-  "description": "Small arms can't hurt the tanks; their coaxial machine guns work through the platoon.",
+  "description": "Small arms can't hurt the tanks; their HE shells and coaxial machine guns break the platoon in the open.",
   "map": {
     "kind": "flat",
     "size_m": 2000
@@ -38,7 +38,11 @@
     },
     {
       "metric": "blue_losses",
-      "min": 5
+      "min": 8
+    },
+    {
+      "metric": "red_win_share",
+      "min": 0.9
     }
   ]
 }

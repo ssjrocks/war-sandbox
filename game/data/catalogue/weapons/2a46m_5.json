@@ -3,7 +3,9 @@
   "name": "2A46M-5 125 mm smoothbore gun",
   "class": "tank_gun",
   "ammo": [
-    "3bm60"
+    "3bm60",
+    "3bk31",
+    "3of26"
   ],
   "rof_rpm": 8,
   "burst": 1,

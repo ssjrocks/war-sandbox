@@ -10,9 +10,35 @@
   },
   "hp": 1000,
   "armour": {
-    "front_mm": 800,
-    "side_mm": 120,
-    "rear_mm": 50
+    "hull_height_m": 1.5,
+    "hull_front": {
+      "ke": 600,
+      "ce": 900
+    },
+    "hull_side": {
+      "ke": 80,
+      "ce": 250
+    },
+    "hull_rear": {
+      "ke": 40,
+      "ce": 60
+    },
+    "turret_front": {
+      "ke": 900,
+      "ce": 1300
+    },
+    "turret_side": {
+      "ke": 300,
+      "ce": 500
+    },
+    "turret_rear": {
+      "ke": 60,
+      "ce": 100
+    },
+    "roof": {
+      "ke": 40,
+      "ce": 60
+    }
   },
   "crew": 4,
   "size_m": [
@@ -26,7 +52,8 @@
       "kind": "main",
       "weapon": "m256",
       "ammo_load": {
-        "m829a4": 36
+        "m829a4": 25,
+        "m830a1": 17
       },
       "tracer_every": 1
     },
@@ -52,6 +79,7 @@
   "sources": [
     "https://en.wikipedia.org/wiki/M1_Abrams",
     "armour/penetration: rough open-source estimates, they vary widely",
-    "Sensors: Gunner's Primary Sight and Commander's Independent Thermal Viewer (thermal); M250/M257 smoke grenade launchers: https://en.wikipedia.org/wiki/M1_Abrams"
+    "Sensors: Gunner's Primary Sight and Commander's Independent Thermal Viewer (thermal); M250/M257 smoke grenade launchers: https://en.wikipedia.org/wiki/M1_Abrams",
+    "armour by zone (KE / CE, mm RHA): rough open-source estimates, they vary widely; T-90M figures include Relikt reactive armour"
   ]
 }

@@ -2,6 +2,28 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 5a, armour zones, ammunition choice, high explosive
+
+Code: `native/warsim/src/sim/armour.rs`.
+- **Armour by zone and threat**: hull and turret × front/side/rear, plus roof; each zone has `ke` (darts, HE) and `ce`
+  (HEAT) protection, mm RHA. The turret is anything above `hull_height_m`. Values for the M1A2 SEPv3 and T-90M are
+  rough open-source estimates (they vary widely) with the hull front well below the turret front.
+- **Penetration**: APFSDS against `ke` with its range fall-off; HEAT against `ce` without; HE against `ke` with a
+  token 40 mm; all ÷ cos(impact angle), capped at 3×.
+- **Ammunition choice**: mounts carry several loads (`ammo_load` with several entries); each shot picks: against a
+  vehicle the dart if any, else the deepest penetrator; against soldiers HE (or HEAT-MP), else ball. New rounds:
+  M830A1 HEAT-MP (Abrams), 3BK31 tandem HEAT and 3OF26 HE-FRAG (T-90M). Mounts able to kill armour prefer it
+  (vehicles count as half the distance when choosing).
+- **High explosive**: bursts where it hits (ground or target). Soldiers within the fragment radius in sight of the
+  burst are hit with p = (lethal radius / distance)² × exposure (standing 1, crouching 0.5, prone 0.15, at most
+  0.95); everyone within three fragment radii is suppressed (up to +0.8). A first try with prone exposure 0.35 let two
+  T-90Ms cut a prone US platoon from 38 to 14 in 30 s.
+- **Lay time**: weapons start loaded; laying on a new target takes 0.6 s (rifle), 1 s (machine gun), 3 s (tank gun).
+  Before, the first shot waited a random part of a full reload cycle, which handed tank duels to the faster autoloader.
+- **Effect**: at 2 km both darts beat the other's hull front, so the duel goes to the first hit (T-90M ~70 %, its
+  round arrives ~0.1 s sooner from a simultaneous shot); two T-90Ms with HE break a rifle platoon without anti-tank
+  weapons in under a minute; the demo is a two-to-three-minute fight in which both sides lose heavily.
+
 ## 2026-12-04: Phase 2 step 4, sensors and detection
 
 Code: `native/warsim/src/sim/sensors.rs`; tuning in `SensorConfig`; daylight in `SimConfig::light` (scenario

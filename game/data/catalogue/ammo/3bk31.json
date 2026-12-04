@@ -1,0 +1,21 @@
+{
+  "id": "3bk31",
+  "name": "125 mm 3BK31 HEAT-FS (tandem)",
+  "kind": "heat",
+  "calibre_mm": 125,
+  "muzzle_velocity_mps": 905,
+  "drag": {
+    "model": "constant",
+    "k": 0.0001
+  },
+  "damage": 600,
+  "penetration_mm": 750,
+  "blast": {
+    "lethal_radius_m": 5,
+    "fragment_radius_m": 20
+  },
+  "sources": [
+    "https://en.wikipedia.org/wiki/2A46_125_mm_gun",
+    "tandem charge defeats reactive armour; armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

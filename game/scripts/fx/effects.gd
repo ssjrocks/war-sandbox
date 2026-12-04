@@ -113,6 +113,12 @@ func handle(events: PackedFloat32Array) -> void:
 						_add(_smoke, pos, 1.5, 1.0, 4.0, Color(0.2, 0.2, 0.2, 0.6))
 					3:
 						_add(_light, pos, 0.08, 1.2 if big else 0.25, 0.2, Color(1.0, 0.95, 0.8, 1.0))
+			3:  # high-explosive burst: flash, dust and smoke
+				_add(_light, pos + Vector3(0, 1.0, 0), 0.15, 3.0, 9.0, Color(1.0, 0.75, 0.4, 1.0))
+				_add(_smoke, pos + Vector3(0, 1.5, 0), 4.0, 3.0, 11.0, Color(0.36, 0.31, 0.25, 0.75))
+				_add(_smoke, pos + Vector3(0, 3.0, 0), 7.0, 4.0, 14.0, Color(0.3, 0.3, 0.3, 0.5))
+				_flash.global_position = pos + Vector3(0, 2.0, 0)
+				_flash.light_energy = 12.0
 			2:  # killed
 				if is_vehicle_unit.call(unit):
 					_add(_light, pos + Vector3(0, 1.5, 0), 0.4, 6.0, 2.0, Color(1.0, 0.6, 0.25, 1.0))
