@@ -18,8 +18,8 @@ built in-game, saved and reloaded.
 | 3. Mixed mode ("scripted, then automatic"; "strict") | Done: force `after_orders` (hold / advance) and `strict` |
 | 4. Scenario save/load in the game; ORBAT templates (section, platoon, company) for both sides | Done: Save / Load, `--scenario=PATH`; ORBAT `subunits`, squads to companies |
 | 5. Editor UX: drag-place, rotate, copy/paste, undo/redo, area painting, route drawing, unit inspector | Done: drag-to-face placing, turn, copy/paste, Delete, undo/redo, drawn routes, inspector, trigger editor with painted areas |
-| 6. Spectator v1: follow and orbit cameras, free camera, slow motion, info overlays | Next |
-| 7. Release v0.3.0 (v0.2.x releases along the way) | |
+| 6. Spectator v1: follow and orbit cameras, free camera, slow motion, info overlays | Done: T follow, O orbit, C free camera, 0.1× slow motion, L labels, I side status |
+| 7. Release v0.3.0 (v0.2.x releases along the way) | Next |
 
 ## Phase 2: done (v0.2.0, real combat model)
 

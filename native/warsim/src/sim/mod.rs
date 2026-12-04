@@ -236,6 +236,10 @@ impl MountState {
     pub fn target(&self) -> Option<u32> {
         (self.target != NO_TARGET).then_some(self.target)
     }
+    /// Rounds fired so far.
+    pub fn fired(&self) -> u32 {
+        self.fired
+    }
     /// Rounds left of each load (as in `MountType::loads`), ready ones included.
     pub fn rounds(&self) -> &[u32] {
         &self.stocks

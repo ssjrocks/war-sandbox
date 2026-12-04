@@ -1038,6 +1038,38 @@ impl WarSim {
         }
     }
 
+    /// A side at a glance: {units (placed, not removed), alive, fighting, vehicles, vehicles_alive,
+    /// shots (fired so far)}.
+    #[func]
+    fn side_summary(&self, team: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return d;
+        };
+        let team = team.clamp(0, 1) as u8;
+        let ours: Vec<&warsim::sim::Unit> = sim
+            .units()
+            .iter()
+            .filter(|u| u.team == team && !u.removed)
+            .collect();
+        let vehicle = |u: &&&warsim::sim::Unit| sim.types()[u.ty].vehicle;
+        d.set("units", ours.len() as i64);
+        d.set("alive", ours.iter().filter(|u| u.alive).count() as i64);
+        d.set("fighting", sim.fighting_count(team) as i64);
+        d.set("vehicles", ours.iter().filter(vehicle).count() as i64);
+        d.set(
+            "vehicles_alive",
+            ours.iter().filter(vehicle).filter(|u| u.alive).count() as i64,
+        );
+        d.set(
+            "shots",
+            ours.iter()
+                .map(|u| u.mounts.iter().map(|m| m.fired()).sum::<u32>() as i64)
+                .sum::<i64>(),
+        );
+        d
+    }
+
     /// Sets a scenario flag (triggers and scripts waiting on it react next tick).
     #[func]
     fn set_flag(&mut self, flag: GString) {
