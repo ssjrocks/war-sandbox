@@ -4,7 +4,7 @@ An open-source military sandbox: spawn real-world soldiers, vehicles, aircraft a
 real-world maps, then let battles play out. Script every unit's moves, give teams rules of
 engagement and let them fight on their own, or mix the two. Watch from any camera, tweak, replay.
 
-**Status: Phase 2 (real combat model) under way; v0.1.1 adds real ballistics, suppression and morale.**
+**Status: Phase 2 (real combat model) under way; v0.1.2 adds spotting, smoke, night, real armour and anti-tank weapons.**
 A playable sandbox: a NATO and a Russian platoon with two tanks each fight on their own on real terrain, and
 you can add units, give orders, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
 roadmap, [status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
@@ -74,6 +74,34 @@ Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 ## Release notes
 
 Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.1.2 (2026-12-04): eyes and armour
+
+![A T-90M beside the smoke screen it fired after a round bounced off it; beyond, the last Russian infantry run](docs/images/v0.1.2_smoke_screen.png)
+
+- **Units shoot only at what they've spotted.** Spotting depends on range and each unit's sights (bare eyes,
+  magnified optics, thermal), how big and how exposed the target is, whether it moves, and above all whether it
+  fires: a soldier lying still at 600 m can stay unseen for a minute; his muzzle flash gives him away in seconds.
+  Contacts are passed around the side, so others find a target faster once someone points it out.
+- **Smoke.** A tank hit by something that could kill it fires a smoke screen toward the shooter. Smoke blinds eyes
+  and day sights; thermal sights see through it, less well.
+- **Night battles** (in scenarios): bare eyes and day optics see a fraction as far and aim worse; thermal sights
+  don't care. Night firefights drag on far longer.
+- **Fog of war**: press V to see the battle as Blue sees it, as Red sees it, or everything.
+
+  ![Blue's view at 44 s: its own units and the Russian infantry it has spotted; the T-90Ms it hasn't seen are hidden](docs/images/v0.1.2_fog_of_war.png)
+- **Real armour.** Tanks have armour by zone (hull and turret, front, side, rear, roof), with separate values
+  against darts and against shaped charges. A hit's zone and angle decide whether it gets through.
+- **What a penetration does** depends on what it hits inside: the engine (the tank can't move), the gun (it can't
+  fight), the crew (slower spotting, slower reloads, or no one left), the ammunition (a T-90M's carousel can blow
+  the tank apart; an Abrams' bustle vents through blow-out panels and the crew lives). Crews bail out of burning or
+  helpless tanks. Low hits can break a track.
+- **Tanks pick their ammunition**: darts against tanks, high explosive against infantry. High-explosive shells
+  wound and suppress around the burst, far less so against soldiers lying flat.
+- **Infantry can fight tanks** up close: AT4s in the US platoon, RPG-7s in the Russian one. Every weapon now leads a
+  moving target.
+- Known limits: armour values are rough open-source estimates; explosions and tank kills still look plain (better
+  effects come with the spectacle phase); squads don't yet manoeuvre as teams (group tactics are next).
 
 ### v0.1.1 (2026-12-04): fire and nerve
 
