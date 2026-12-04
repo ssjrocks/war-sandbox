@@ -156,6 +156,21 @@ func _run() -> void:
 	await _drag(box.position, box.end)
 	_check(cmd.selected.size() == 2, "box selects both tanks: %s" % cmd.selected)
 
+	# Rules of engagement for the selection: the panel shows them, buttons change them.
+	_check(ui._roe_panel.visible, "ROE panel shows for a selection")
+	_check(ui._roe_fire[0].button_pressed, "fire at will by default")
+	ui._roe_fire[3].pressed.emit()
+	await _frames(2)
+	_check(int(sim.unit_roe(tanks[0])["fire"]) == 3 and int(sim.unit_roe(tanks[1])["fire"]) == 3, "Hold sets both tanks")
+	_check(ui._roe_fire[3].button_pressed, "panel shows Hold")
+	ui._roe_range[2].pressed.emit()
+	await _frames(2)
+	_check(is_equal_approx(float(sim.unit_roe(tanks[0])["max_range_m"]), 300.0), "range limit 300 m")
+	ui._roe_fire[0].pressed.emit()
+	ui._roe_range[0].pressed.emit()
+	await _frames(2)
+	_check(int(sim.unit_roe(tanks[0])["fire"]) == 0, "back to fire at will")
+
 	# Hold and advance.
 	await _key(KEY_H)
 	var p0: PackedVector3Array = sim.unit_positions()

@@ -5,7 +5,7 @@
 use godot::prelude::*;
 use warsim::catalogue::{Source, UnitClass};
 use warsim::scenario::Scenario;
-use warsim::sim::{Morale, Stance, Wound};
+use warsim::sim::{Fire, Morale, Stance, Wound};
 use warsim::{Catalogue, Event, Heightfield, ImpactKind, Order, Sim, SimConfig};
 
 struct WarsimExtension;
@@ -387,6 +387,70 @@ impl WarSim {
                 v.mobility_kill as u8 | (v.firepower_kill as u8) << 1 | (v.burning as u8) << 2
             })
             .collect()
+    }
+
+    /// Sets rules of engagement on units (their own, over their group's and side's). `fire`: -1 keep,
+    /// 0 free, 1 tight, 2 return fire, 3 hold. `max_range_m`: -1 keep, 0 no limit, else metres.
+    /// `retreat_at`: -1 keep, else the casualty share (0-1) at which the group pulls back (1 never).
+    #[func]
+    fn set_roe(&mut self, ids: PackedInt32Array, fire: i64, max_range_m: f32, retreat_at: f32) {
+        let Some(sim) = self.sim.as_mut() else {
+            return;
+        };
+        for &i in ids.as_slice() {
+            let Some(u) = sim.units().get(i.max(0) as usize) else {
+                continue;
+            };
+            let mut s = u.roe;
+            if (0..=3).contains(&fire) {
+                s.fire =
+                    Some([Fire::Free, Fire::Tight, Fire::ReturnFire, Fire::Hold][fire as usize]);
+            }
+            if max_range_m >= 0.0 {
+                s.max_range_m = Some(if max_range_m == 0.0 {
+                    f32::INFINITY
+                } else {
+                    max_range_m
+                });
+            }
+            if retreat_at >= 0.0 {
+                s.retreat_at = Some(retreat_at.clamp(0.0, 1.0));
+            }
+            sim.set_unit_roe(i as u32, s);
+        }
+    }
+
+    /// The rules unit `index` follows (own over group's over side's): {fire (0 free, 1 tight,
+    /// 2 return fire, 3 hold), max_range_m (0 = no limit), retreat_at}.
+    #[func]
+    fn unit_roe(&self, index: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return d;
+        };
+        if index < 0 || index as usize >= sim.unit_count() {
+            return d;
+        }
+        let r = sim.roe_of(index as usize);
+        d.set(
+            "fire",
+            match r.fire {
+                Fire::Free => 0,
+                Fire::Tight => 1,
+                Fire::ReturnFire => 2,
+                Fire::Hold => 3,
+            },
+        );
+        d.set(
+            "max_range_m",
+            if r.max_range_m.is_finite() {
+                r.max_range_m
+            } else {
+                0.0
+            },
+        );
+        d.set("retreat_at", r.retreat_at);
+        d
     }
 
     /// Units of `team` in action and not running (their group hasn't broken).

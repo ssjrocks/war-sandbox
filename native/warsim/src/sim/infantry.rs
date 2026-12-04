@@ -61,6 +61,12 @@ pub struct Group {
     pub casualties: u32,
     /// Game time of the last casualty.
     pub last_casualty: f64,
+    /// Its rules of engagement (over its side's).
+    pub roe: super::RoeSettings,
+    /// Enemy groups that have shot at it, and when last.
+    pub fired_on_by: Vec<(u32, f64)>,
+    /// Pulled back at its rules' casualty limit.
+    pub withdrawn: bool,
 }
 
 /// Eye height, aim point height and hit radius by stance (metres).
@@ -179,6 +185,9 @@ impl Sim {
             start_strength: 0,
             casualties: 0,
             last_casualty: f64::NEG_INFINITY,
+            roe: super::RoeSettings::default(),
+            fired_on_by: Vec::new(),
+            withdrawn: false,
         });
         (self.groups.len() - 1) as u32
     }
@@ -235,21 +244,18 @@ impl Sim {
             u.suppression = (u.suppression - cfg.suppression_decay * dt).max(0.0);
         }
         for g in 0..self.groups.len() {
-            let (mut sum, mut n, mut centre) = (0.0f32, 0u32, [0.0f32; 2]);
+            let (mut sum, mut n) = (0.0f32, 0u32);
             for &m in &self.groups[g].members {
                 let u = &self.units[m as usize];
                 if u.alive {
                     sum += u.suppression.min(1.0);
                     n += 1;
-                    centre[0] += u.pos[0];
-                    centre[1] += u.pos[2];
                 }
             }
             if n == 0 {
                 continue;
             }
             let mean = sum / n as f32;
-            centre = [centre[0] / n as f32, centre[1] / n as f32];
             let quiet =
                 (self.time - self.groups[g].last_casualty) as f32 > cfg.quiet_after && mean < 0.1;
             let group = &mut self.groups[g];
@@ -266,23 +272,9 @@ impl Sim {
                 _ if group.morale < cfg.shaken_below => Morale::Shaken,
                 _ => Morale::Steady,
             };
-            let (now, team) = (group.state, group.team);
+            let now = group.state;
             if now == Morale::Broken && was != Morale::Broken {
-                // Run away from the nearest enemy.
-                let away = self
-                    .nearest_enemy_to(centre, team)
-                    .map_or([-1.0, 0.0], |e| {
-                        let (dx, dz) = (centre[0] - e[0], centre[1] - e[1]);
-                        let l = (dx * dx + dz * dz).sqrt().max(1e-3);
-                        [dx / l, dz / l]
-                    });
-                let t = &self.terrain;
-                let rally = [
-                    (centre[0] + away[0] * cfg.rally_distance)
-                        .clamp(t.min_x() + 5.0, t.max_x() - 5.0),
-                    (centre[1] + away[1] * cfg.rally_distance)
-                        .clamp(t.min_z() + 5.0, t.max_z() - 5.0),
-                ];
+                let rally = self.rally_point(g);
                 let group = &mut self.groups[g];
                 group.rally = rally;
                 for &m in &group.members.clone() {
@@ -303,7 +295,38 @@ impl Sim {
                 }
             }
         }
+        self.check_retreats();
         self.look_for_cover(&cfg);
+    }
+
+    /// A point `rally_distance` behind group `g`: away from the enemy nearest its centre.
+    pub(super) fn rally_point(&self, g: usize) -> [f32; 2] {
+        let (mut n, mut centre) = (0u32, [0.0f32; 2]);
+        for &m in &self.groups[g].members {
+            let u = &self.units[m as usize];
+            if u.alive {
+                centre[0] += u.pos[0];
+                centre[1] += u.pos[2];
+                n += 1;
+            }
+        }
+        if n > 0 {
+            centre = [centre[0] / n as f32, centre[1] / n as f32];
+        }
+        let team = self.groups[g].team;
+        let away = self
+            .nearest_enemy_to(centre, team)
+            .map_or([-1.0, 0.0], |e| {
+                let (dx, dz) = (centre[0] - e[0], centre[1] - e[1]);
+                let l = (dx * dx + dz * dz).sqrt().max(1e-3);
+                [dx / l, dz / l]
+            });
+        let d = self.cfg.infantry.rally_distance;
+        let t = &self.terrain;
+        [
+            (centre[0] + away[0] * d).clamp(t.min_x() + 5.0, t.max_x() - 5.0),
+            (centre[1] + away[1] * d).clamp(t.min_z() + 5.0, t.max_z() - 5.0),
+        ]
     }
 
     fn nearest_enemy_to(&self, at: [f32; 2], team: u8) -> Option<[f32; 2]> {

@@ -1,0 +1,49 @@
+{
+  "id": "defence_free_fire",
+  "name": "Defence, fire at will",
+  "description": "Russian dismounts advance 1.2 km on a US rifle platoon lying in the open; the Americans open fire as soon as they can (machine guns at ~1 km).",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -400,
+        0
+      ],
+      "facing_deg": 90
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        800,
+        0
+      ],
+      "facing_deg": 270,
+      "order": "advance"
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_first_shot",
+      "max": 120
+    },
+    {
+      "metric": "red_losses",
+      "min": 15
+    },
+    {
+      "metric": "blue_losses",
+      "max": 15
+    }
+  ]
+}
