@@ -1,0 +1,53 @@
+{
+  "id": "firefight_night",
+  "name": "Platoon firefight at 450 m, open ground, at night",
+  "description": "The flat firefight on a moonlit night: bare eyes reach about 90 m, the US rifle optics about 225 m, so both sides fight muzzle flashes.",
+  "map": {
+    "kind": "flat",
+    "size_m": 2000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 600,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -225,
+        0
+      ],
+      "facing_deg": 90
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        225,
+        0
+      ],
+      "facing_deg": 270
+    }
+  ],
+  "expect": [
+    {
+      "metric": "duration",
+      "min": 250
+    },
+    {
+      "metric": "draw_share",
+      "min": 0.3
+    },
+    {
+      "metric": "red_losses",
+      "min": 8
+    },
+    {
+      "metric": "red_win_share",
+      "max": 0.1
+    }
+  ],
+  "light": "night"
+}

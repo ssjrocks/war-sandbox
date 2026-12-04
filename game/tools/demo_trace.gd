@@ -52,7 +52,8 @@ func _init() -> void:
 			for v in a:
 				m += v
 			return m / maxf(1, a.size())
-		print("t=%3.0f shots=%d hits=%d kills=%d pens=%d blue=%d red=%d inf_x blue %.0f red %.0f | %s" % [
-			t, st["shots"], st["hits"], st["kills"], st["penetrations"], s.alive_count(0), s.alive_count(1),
+		print("t=%3.0f shots=%d hits=%d kills=%d pens=%d smoke=%d blue=%d red=%d inf_x blue %.0f red %.0f | %s" % [
+			t, st["shots"], st["hits"], st["kills"], st["penetrations"], s.smoke_clouds().size() / 4,
+			s.alive_count(0), s.alive_count(1),
 			mean.call(inf_x[0]), mean.call(inf_x[1]), "  ".join(tanks)])
 	quit(0)

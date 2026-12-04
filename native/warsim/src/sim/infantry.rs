@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn machine_gun_fire_pins_a_soldier() {
-        // Two machine gunners fire on a soldier 400 m away who doesn't shoot back; most rounds pass
+        // Two machine gunners fire on a soldier 300 m away who doesn't shoot back; most rounds pass
         // close rather than hit.
         let mut s = Sim::new(
             SimConfig::default(),
@@ -410,10 +410,10 @@ mod tests {
             3,
         );
         for z in [0.0, 6.0] {
-            s.spawn("us_machine_gunner", 0, -200.0, z, -FRAC_PI_2)
+            s.spawn("us_machine_gunner", 0, -150.0, z, -FRAC_PI_2)
                 .unwrap();
         }
-        let target = s.spawn("ru_rifleman", 1, 200.0, 0.0, FRAC_PI_2).unwrap() as usize;
+        let target = s.spawn("ru_rifleman", 1, 150.0, 0.0, FRAC_PI_2).unwrap() as usize;
         s.units[target].mounts.clear(); // he doesn't shoot back
         let mut peak = 0.0f32;
         let mut pinned_ticks = 0;
@@ -510,7 +510,11 @@ mod tests {
                 0.0
             }
         });
-        let mut s = Sim::new(SimConfig::default(), terrain, cat(), 4);
+        // Nobody goes to ground under fire here, so the enemy keeps standing where he is.
+        let mut cfg = SimConfig::default();
+        cfg.infantry.suppressed = 10.0;
+        cfg.infantry.pinned = 10.0;
+        let mut s = Sim::new(cfg, terrain, cat(), 4);
         let me = s.spawn("us_rifleman", 0, 3.0, 0.0, FRAC_PI_2).unwrap() as usize;
         let enemy = s.spawn("ru_rifleman", 1, -203.0, 0.0, -FRAC_PI_2).unwrap() as usize;
         s.units[enemy].mounts.clear();

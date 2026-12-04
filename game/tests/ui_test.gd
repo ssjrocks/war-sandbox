@@ -190,6 +190,14 @@ func _run() -> void:
 	_check(heard, "battle sounds play")
 	await _key(KEY_SPACE)
 
+	# V steps the fog of war: what Blue sees, what Red sees, everything.
+	await _key(KEY_V)
+	_check(main.views.fog_team == 0, "V shows what Blue sees")
+	await _key(KEY_V)
+	_check(main.views.fog_team == 1, "V again: what Red sees")
+	await _key(KEY_V)
+	_check(main.views.fog_team == -1, "V again: everything")
+
 	# Placing can be cancelled; Tab hides the panel.
 	ui._list.item_clicked.emit(0, Vector2.ZERO, MOUSE_BUTTON_LEFT)
 	await _frames(2)

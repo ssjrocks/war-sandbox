@@ -40,6 +40,12 @@
       "tracer_colour": "green"
     }
   ],
+  "sensors": [
+    "eyes",
+    "optics",
+    "thermal"
+  ],
+  "smoke_salvos": 2,
   "in_service": [
     2017,
     null
@@ -47,6 +53,7 @@
   "sources": [
     "https://en.wikipedia.org/wiki/T-90",
     "armour/penetration: rough open-source estimates, they vary widely",
-    "coax is a PKTM; modelled with the PKP's numbers"
+    "coax is a PKTM; modelled with the PKP's numbers",
+    "Sensors: Sosna-U gunner's sight (thermal); 902G smoke grenade launchers: https://en.wikipedia.org/wiki/T-90"
   ]
 }

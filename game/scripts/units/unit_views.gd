@@ -30,6 +30,9 @@ var camera: Camera3D  ## set by the owner; animated soldiers are picked around i
 var _rigs: Array[SoldierRig] = []  ## pool, assigned or free
 var _rig_of := {}  ## unit index -> SoldierRig
 var _hidden := PackedByteArray()  ## 1 = drawn by a rig, not a capsule
+## Fog of war: -1 shows everything; 0 or 1 shows only what that side has had in sight lately.
+var fog_team := -1
+var _fog := PackedByteArray()  ## 1 = hidden by the fog of war
 var _next_refresh := 0
 
 
@@ -110,6 +113,13 @@ func is_vehicle_type(type_index: int) -> bool:
 func sync(alpha: float) -> void:
 	var n: int = sim.unit_count()
 	_hidden.resize(n)
+	_fog.resize(n)
+	if fog_team < 0:
+		_fog.fill(0)
+	else:
+		var seen: PackedByteArray = sim.unit_spotted(fog_team, 3.0)
+		for i in n:
+			_fog[i] = 1 - seen[i]
 	if camera != null and Time.get_ticks_msec() >= _next_refresh:
 		_next_refresh = Time.get_ticks_msec() + RIG_REFRESH_MS
 		_assign_rigs()
@@ -118,9 +128,14 @@ func sync(alpha: float) -> void:
 	_soldier_marks.instance_count = n
 	_vehicle_marks.instance_count = n
 	if n > 0:
-		soldiers.buffer = sim.unit_multimesh_buffer(SOLDIER_HEIGHT * 0.5, PRONE_HEIGHT, alpha, _hidden)
-		_soldier_marks.buffer = sim.unit_marker_buffer(false, 1.0, alpha)
-		_vehicle_marks.buffer = sim.unit_marker_buffer(true, 2.0, alpha)
+		var capsules_off := _hidden
+		if fog_team >= 0:
+			capsules_off = _hidden.duplicate()
+			for i in n:
+				capsules_off[i] |= _fog[i]
+		soldiers.buffer = sim.unit_multimesh_buffer(SOLDIER_HEIGHT * 0.5, PRONE_HEIGHT, alpha, capsules_off)
+		_soldier_marks.buffer = sim.unit_marker_buffer(false, 1.0, alpha, _fog)
+		_vehicle_marks.buffer = sim.unit_marker_buffer(true, 2.0, alpha, _fog)
 	if n != _known_units:
 		var types: PackedInt32Array = sim.unit_types()
 		for i in range(_known_units, n):
@@ -140,6 +155,7 @@ func sync(alpha: float) -> void:
 		if v.is_empty():
 			v = _make_vehicle(i, types[i], teams[i])
 		var node: Node3D = v["node"]
+		node.visible = _fog[i] == 0
 		node.position = pos[i]
 		node.basis = _ground_basis(pos[i], heads[i])
 		if alive[i] == 0:
@@ -200,6 +216,7 @@ func _update_rigs(alpha: float) -> void:
 		var r: SoldierRig = _rig_of[i]
 		var snap := r.state == ""
 		var s := _rig_state(alive[i] == 1, stance[i], moving[i] == 1, morale[i] == 2)
+		r.visible = _fog.size() <= i or _fog[i] == 0
 		r.set_state(s, snap)
 		if s == "prone" or s == "dead":
 			r.basis = _ground_basis(pos[i], heads[i] + PI)

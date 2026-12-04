@@ -339,6 +339,40 @@ impl WarSim {
             .collect()
     }
 
+    /// 1 for each unit `team` has had in sight within the last `within_s` seconds (its own units
+    /// always count as seen). For the fog-of-war view.
+    #[func]
+    fn unit_spotted(&self, team: i64, within_s: f32) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        let team = team.clamp(0, 1) as u8;
+        let now = sim.time();
+        let seen = sim.spotted_by(team);
+        sim.units()
+            .iter()
+            .enumerate()
+            .map(|(i, u)| (u.team == team || now - seen[i] <= within_s as f64) as u8)
+            .collect()
+    }
+
+    /// Smoke clouds hanging now: [x, y, z, radius] each.
+    #[func]
+    fn smoke_clouds(&self) -> PackedFloat32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedFloat32Array::new();
+        };
+        let now = sim.time();
+        let mut out = Vec::new();
+        for s in sim.smokes() {
+            let r = s.radius_at(now);
+            if r > 0.0 {
+                out.extend_from_slice(&[s.pos[0], s.pos[1], s.pos[2], r]);
+            }
+        }
+        PackedFloat32Array::from(out.as_slice())
+    }
+
     /// Units of `team` in action and not running (their group hasn't broken).
     #[func]
     fn fighting_count(&self, team: i64) -> i64 {
@@ -667,16 +701,24 @@ impl WarSim {
 
     /// MultiMesh buffer (transform + colour, 16 floats each) for map markers: one per unit, a
     /// point `above` metres over the top of each living vehicle (`vehicles` true) or soldier
-    /// (false), in its team colour (paled when its group has broken); the rest get colour alpha 0.
+    /// (false), in its team colour (paled when its group has broken); the rest, and units marked 1
+    /// in `hidden` (fog of war), get colour alpha 0.
     #[func]
-    fn unit_marker_buffer(&self, vehicles: bool, above: f32, alpha: f32) -> PackedFloat32Array {
+    fn unit_marker_buffer(
+        &self,
+        vehicles: bool,
+        above: f32,
+        alpha: f32,
+        hidden: PackedByteArray,
+    ) -> PackedFloat32Array {
         let Some(sim) = self.sim.as_ref() else {
             return PackedFloat32Array::new();
         };
+        let hidden = hidden.as_slice();
         let mut buf = Vec::with_capacity(sim.unit_count() * 16);
         for (i, u) in sim.units().iter().enumerate() {
             let ty = &sim.types()[u.ty];
-            let show = u.alive && ty.vehicle == vehicles;
+            let show = u.alive && ty.vehicle == vehicles && hidden.get(i).is_none_or(|h| *h == 0);
             let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
             let top = match u.stance {
                 Stance::Prone => 0.5,

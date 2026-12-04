@@ -2,6 +2,26 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 4, sensors and detection
+
+Code: `native/warsim/src/sim/sensors.rs`; tuning in `SensorConfig`; daylight in `SimConfig::light` (scenario
+`"light": "day" | "night"`).
+- **Units fire only at what they've spotted.** Every 0.5 s a unit refreshes its contacts (up to 8, forgotten after
+  15 s out of sight) and rolls detection on the 6 nearest unknown enemies in sight:
+  rate = 1/s · size · stance · moving · firing · shared / (1 + (range/reach)²). Reach: eyes 300 m, magnified optics
+  750 m, thermal 900 m; eyes and optics × daylight (0.3 at night). Size ×25 for vehicles; crouch ×0.5, prone ×0.2;
+  moving ×3; fired in the last 3 s ×8; side already has it spotted (last 5 s) ×4. A quiet prone man at 600 m takes
+  about a minute to find with bare eyes; once he fires, seconds.
+- **Catalogue sensors**: tanks eyes + optics + thermal (GPS/CITV, Sosna-U) and 2 smoke salvos; US riflemen and
+  machine gunners their issued magnified optics (RCO, M145); Russian infantry bare eyes.
+- **Smoke** blocks eyes and optics; thermal sees through at 30 % of its reach. A vehicle hit by an anti-armour round
+  that it survives fires a salvo: three clouds (14 m, 75 s) 35 m toward the shooter; 20 s between salvos.
+- **Night**: shooters without thermal aim with 1 + 1.5 × (1 - light) times the error (about ×2 on a moonlit night).
+  The night firefight scenario lasts ~8 minutes and burns 5× the ammunition of the day one, often unresolved.
+- **Fog of war** (V in the game): shows only enemies the chosen side has had in sight in the last 3 s.
+- Cost: scans made the regression runs ~4× slower (still ~4 s for the slowest 20 runs); 4,000 units average
+  0.6-1.0 ms per tick, worst 28 ms.
+
 ## 2026-12-04: Phase 2 step 3, infantry (wounds, suppression, morale, stances, cover)
 
 Code: `native/warsim/src/sim/infantry.rs` (the sim is now a module folder); tuning in `InfantryConfig`.

@@ -10,8 +10,8 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 1. Ballistics: G1/G7 drag, aim tables, tracer belts | Done (`native/warsim/src/ballistics.rs`); in v0.1.1 |
 | 2. Scenario format and headless battle runner, regression scenarios in CI | Done: `game/data/scenarios/`, `cargo run -p warsim --bin battle`; the game's demo is a scenario file |
 | 3. Infantry: groups, suppression, morale, wounds, stances, cover | Done (`native/warsim/src/sim/infantry.rs`); released in v0.1.1 |
-| 4. Sensors: detection, contact sharing, smoke, night/thermal, fog-of-war view | Next |
-| 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | |
+| 4. Sensors: detection, contact sharing, smoke, night/thermal, fog-of-war view | Done (`native/warsim/src/sim/sensors.rs`); fog of war on V |
+| 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | Next |
 | 6. ROE with inheritance (team, group, unit) and its panel | |
 | 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | |
 | 8. Release v0.2.0 (v0.1.x releases along the way) | |
@@ -51,7 +51,7 @@ Never open a visible window for tests on the dev PC (someone may be using it). U
 `tools/offscreen.sh -- godot --max-fps 30 --path game ...`: an invisible X display, the real GPU, no sound.
 The game's own options make screenshots reproducible: `-- --bench=3 --warmup=60 --view=soldiers
 --no-reports --screenshot=$PWD/build/x.png` (views: start, overview, infantry, soldiers, enemy, enemy_close,
-tanks). `game/tools/demo_trace.gd` prints the demo battle's timeline headlessly;
+crossfire, tanks; or `--look=X,Z,YAW,PITCH,DIST`; `--fog=0|1` for a side's view). `game/tools/demo_trace.gd` prints the demo battle's timeline headlessly;
 `native/warsim/examples/firefight.rs` pits two ORBATs against each other on flat ground.
 
 ## Dev machine (not in the repo)

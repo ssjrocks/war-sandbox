@@ -25,8 +25,10 @@ type Face = (u8, [f32; 3]);
 const TARGET_CANDIDATES: usize = 4;
 
 mod infantry;
+mod sensors;
 use infantry::{CROUCH, PRONE, near_miss};
 pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
+pub use sensors::{Contact, SensorConfig, Smoke};
 
 #[derive(Clone, Debug)]
 pub struct SimConfig {
@@ -45,6 +47,9 @@ pub struct SimConfig {
     pub standoff_vehicle: f32,
     pub standoff_foot: f32,
     pub infantry: InfantryConfig,
+    pub sensors: SensorConfig,
+    /// Daylight, 0-1: 1 = day, about 0.3 = a moonlit night. Eyes and optics reach scale with it.
+    pub light: f32,
 }
 
 impl Default for SimConfig {
@@ -60,6 +65,8 @@ impl Default for SimConfig {
             standoff_vehicle: 30.0,
             standoff_foot: 25.0,
             infantry: InfantryConfig::default(),
+            sensors: SensorConfig::default(),
+            light: 1.0,
         }
     }
 }
@@ -77,6 +84,10 @@ pub struct Stats {
     pub wounded: u64,
     /// Soldiers who moved to better cover.
     pub cover_moves: u64,
+    /// Enemies spotted (each new contact by each observer).
+    pub detections: u64,
+    /// Smoke salvos fired.
+    pub smoke_salvos: u64,
     pub penetrations: u64,
     pub non_penetrations: u64,
     pub ground_impacts: u64,
@@ -140,6 +151,8 @@ pub struct UnitType {
     /// Width, height, length.
     pub size: [f32; 3],
     pub eye_height: f32,
+    pub sensors: Vec<crate::catalogue::Sensor>,
+    pub smoke_salvos: u32,
     pub model: String,
     pub mounts: Vec<MountType>,
 }
@@ -188,6 +201,13 @@ pub struct Unit {
     /// A better position nearby the soldier is crawling to, and when he looks again.
     cover_goal: Option<[f32; 2]>,
     cover_in: f32,
+    /// Enemies this unit has spotted.
+    pub known: Vec<Contact>,
+    scan_in: f32,
+    /// Game time of its last shot (firing gives a unit away).
+    pub last_fired: f64,
+    smoke_left: u32,
+    smoke_ready: f64,
     down_for: f32,
     /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
     goal: Option<[f32; 2]>,
@@ -320,6 +340,9 @@ pub struct Sim {
     p_tracer: Vec<u8>,
     air: Air,
     groups: Vec<Group>,
+    /// Per team, the game time each unit was last spotted by that team.
+    spotted: [Vec<f64>; 2],
+    smokes: Vec<Smoke>,
     /// Near misses found this substep: (unit, suppression, position along the segment).
     near: Vec<(u32, f32, f32)>,
     grid: Grid,
@@ -363,6 +386,8 @@ impl Sim {
             p_tracer: Vec::new(),
             air,
             groups: Vec::new(),
+            spotted: [Vec::new(), Vec::new()],
+            smokes: Vec::new(),
             near: Vec::new(),
             grid,
             events: Vec::new(),
@@ -489,6 +514,8 @@ impl Sim {
                 armour: u.armour.unwrap_or_default(),
                 size: u.size_m,
                 eye_height: if vehicle { u.size_m[1] * 0.85 } else { 1.6 },
+                sensors: u.sensors.clone(),
+                smoke_salvos: u.smoke_salvos,
                 model: u.model.clone(),
                 mounts,
             });
@@ -618,6 +645,11 @@ impl Sim {
             group,
             cover_goal: None,
             cover_in: 0.0,
+            known: Vec::new(),
+            scan_in: self.rng.range(0.0, self.cfg.sensors.scan_interval),
+            last_fired: f64::NEG_INFINITY,
+            smoke_left: t.smoke_salvos,
+            smoke_ready: 0.0,
             down_for: 0.0,
             goal: None,
             goal_in: 0.0,
@@ -627,6 +659,9 @@ impl Sim {
         let g = &mut self.groups[group as usize];
         g.members.push(i);
         g.start_strength += 1;
+        for s in self.spotted.iter_mut() {
+            s.push(f64::NEG_INFINITY);
+        }
         Ok(i)
     }
 
@@ -706,6 +741,11 @@ impl Sim {
         Ok(())
     }
 
+    /// Daylight, 0-1 (1 day; about 0.3 a moonlit night).
+    pub fn set_light(&mut self, light: f32) {
+        self.cfg.light = light.clamp(0.0, 1.0);
+    }
+
     pub fn order(&mut self, unit: u32, order: Order) {
         if let Some(u) = self.units.get_mut(unit as usize) {
             u.order = order;
@@ -723,6 +763,8 @@ impl Sim {
         self.update_projectiles();
         self.time += self.cfg.tick as f64;
         self.stats.ticks += 1;
+        let now = self.time;
+        self.smokes.retain(|s| (now - s.born) < s.life as f64);
     }
 
     /// Position of the nearest living enemy, searching outward through the grid.
@@ -771,13 +813,29 @@ impl Sim {
         [u.pos[0], u.pos[1] + h, u.pos[2]]
     }
 
+    /// Detection scans (each unit on its own timer), then each mount picks the nearest enemy it can
+    /// hurt among those its unit has spotted and still sees.
     fn update_targets(&mut self) {
         let dt = self.cfg.tick;
+        let now = self.time;
+        let fresh = self.cfg.sensors.scan_interval as f64 * 1.5;
         for i in 0..self.units.len() {
             if !self.units[i].alive || self.broken(self.units[i].group) {
                 continue;
             }
-            let (me, my_team, ty) = (self.units[i].pos, self.units[i].team, self.units[i].ty);
+            let ty = self.units[i].ty;
+            self.units[i].scan_in -= dt;
+            if self.units[i].scan_in <= 0.0 {
+                self.units[i].scan_in += self.cfg.sensors.scan_interval;
+                // Look as far as the longest weapon, and at least 800 m (to see what's coming).
+                let look = self.types[ty]
+                    .mounts
+                    .iter()
+                    .map(|m| self.weapons[m.weapon].range)
+                    .fold(800.0f32, f32::max);
+                self.scan(i, look);
+            }
+            let me = self.units[i].pos;
             for m in 0..self.units[i].mounts.len() {
                 let mt = self.types[ty].mounts[m].clone();
                 let t = self.units[i].mounts[m].target;
@@ -789,35 +847,31 @@ impl Sim {
                 }
                 st.retarget_in = self.cfg.retarget_interval;
                 let range = self.weapons[mt.weapon].range;
+                let piercing = self.ammo[mt.ammo].penetration_mm > 0.0;
                 let mut best = [(f32::MAX, NO_TARGET); TARGET_CANDIDATES];
-                let units = &self.units;
-                let types = &self.types;
-                let ammo = &self.ammo;
-                self.grid.for_each_near(me[0], me[2], range, |u| {
-                    let other = &units[u as usize];
-                    if other.team == my_team || !other.alive {
-                        return;
-                    }
-                    let piercing = ammo[mt.ammo].penetration_mm > 0.0;
-                    if piercing != types[other.ty].vehicle {
-                        return;
+                for c in &self.units[i].known {
+                    let other = &self.units[c.unit as usize];
+                    if now - c.seen > fresh
+                        || !other.alive
+                        || piercing != self.types[other.ty].vehicle
+                    {
+                        continue;
                     }
                     let d2 = (other.pos[0] - me[0]).powi(2) + (other.pos[2] - me[2]).powi(2);
                     if d2 > range * range || d2 >= best[TARGET_CANDIDATES - 1].0 {
-                        return;
+                        continue;
                     }
                     let mut k = TARGET_CANDIDATES - 1;
                     while k > 0 && best[k - 1].0 > d2 {
                         best[k] = best[k - 1];
                         k -= 1;
                     }
-                    best[k] = (d2, u);
-                });
-                let eye = self.eye(i);
+                    best[k] = (d2, c.unit);
+                }
                 let mut chosen = NO_TARGET;
                 for &(_, u) in best.iter().take_while(|(_, u)| *u != NO_TARGET) {
                     self.stats.los_checks += 1;
-                    if self.terrain.line_of_sight(eye, self.centre(u as usize)) {
+                    if self.sight(i, u as usize) > 0.0 {
                         chosen = u;
                         break;
                     }
@@ -875,7 +929,7 @@ impl Sim {
             } else if soldier && u.cover_goal.is_some() && !pinned {
                 crouch = true;
                 speed = inf.crouch_speed;
-                (u.cover_goal, 0.7)
+                (u.cover_goal, 0.25) // crawl right into the spot: a metre short can be in view
             } else {
                 match u.order {
                     Order::Hold => (None, 0.0),
@@ -1064,6 +1118,10 @@ impl Sim {
             if u.wound == Wound::Light {
                 e *= 1.5;
             }
+            if !ty.sensors.contains(&crate::catalogue::Sensor::Thermal) {
+                // Aiming in the dark: about twice the error on a moonlit night.
+                e *= 1.0 + (1.0 - self.cfg.light.clamp(0.0, 1.0)) * 1.5;
+            }
             e * (1.0 + 2.0 * u.suppression.min(1.0))
         };
         let pitch = (dy + drop).atan2(range) + self.rng.normal() * err;
@@ -1094,6 +1152,7 @@ impl Sim {
         if !vehicle {
             self.units[shooter].heading = (-dx).atan2(-dz); // soldiers face what they shoot at
         }
+        self.units[shooter].last_fired = self.time;
         let st = &mut self.units[shooter].mounts[mount];
         st.aim = to;
         st.has_aim = true;
@@ -1275,7 +1334,7 @@ impl Sim {
                 .max(1e-3);
             let cos = -(vel[0] * face.1[0] + vel[1] * face.1[1] + vel[2] * face.1[2]) / speed;
             let effective = base / cos.clamp(0.33, 1.0);
-            if pen > 0.0 && pen >= effective {
+            let kind = if pen > 0.0 && pen >= effective {
                 self.stats.penetrations += 1;
                 let dmg = ammo.damage * self.rng.range(0.6, 1.6);
                 self.damage(u, dmg);
@@ -1283,7 +1342,12 @@ impl Sim {
             } else {
                 self.stats.non_penetrations += 1;
                 ImpactKind::Ricochet
+            };
+            if self.units[u].alive && ammo.penetration_mm > 0.0 {
+                // Something that can kill it is shooting at it: hide.
+                self.screen_with_smoke(u, self.p_origin[projectile]);
             }
+            kind
         } else {
             self.wound(u, ammo.damage);
             ImpactKind::Soft
@@ -1293,6 +1357,31 @@ impl Sim {
             kind,
             ammo: ammo_i as u16,
         });
+    }
+
+    /// A vehicle under fire fires a smoke salvo between itself and the shooter (if it has any left
+    /// and hasn't just fired one).
+    fn screen_with_smoke(&mut self, u: usize, from: [f32; 3]) {
+        let unit = &self.units[u];
+        if unit.smoke_left == 0 || self.time < unit.smoke_ready {
+            return;
+        }
+        let p = unit.pos;
+        let (dx, dz) = (from[0] - p[0], from[2] - p[2]);
+        let l = (dx * dx + dz * dz).sqrt().max(1e-3);
+        let (fx, fz) = (dx / l, dz / l);
+        for k in [-1.0f32, 0.0, 1.0] {
+            let (x, z) = (
+                p[0] + fx * 35.0 - fz * 18.0 * k,
+                p[2] + fz * 35.0 + fx * 18.0 * k,
+            );
+            let y = self.terrain.height_at(x, z) + 3.0;
+            self.add_smoke([x, y, z], 14.0, 75.0);
+        }
+        let unit = &mut self.units[u];
+        unit.smoke_left -= 1;
+        unit.smoke_ready = self.time + 20.0;
+        self.stats.smoke_salvos += 1;
     }
 
     fn damage(&mut self, u: usize, amount: f32) {
@@ -1623,7 +1712,7 @@ mod tests {
             s.spawn("us_rifleman", 0, -100.0, k as f32 * 5.0, 0.0)
                 .unwrap();
         }
-        for _ in 0..400 {
+        for _ in 0..1200 {
             s.step();
         }
         // Riflemen don't waste rounds on armour; the tank's coax does the shooting.

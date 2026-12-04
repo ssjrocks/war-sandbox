@@ -27,6 +27,9 @@
       "tracer_colour": "green"
     }
   ],
+  "sensors": [
+    "eyes"
+  ],
   "in_service": [
     2001,
     null

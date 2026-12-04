@@ -15,6 +15,7 @@ var _smoke: Array[Dictionary] = []
 var _fires: Array[Dictionary] = []  ## {pos, t, life, next}
 var _mm_light: MultiMesh
 var _mm_smoke: MultiMesh
+var _mm_clouds: MultiMesh  ## smoke screens from the simulation
 var _flash: OmniLight3D
 var _rng := RandomNumberGenerator.new()
 
@@ -25,6 +26,7 @@ func setup(p_ammo_kinds: PackedStringArray, p_is_vehicle_unit: Callable) -> void
 	_rng.seed = 7
 	_mm_light = _make_mm(true)
 	_mm_smoke = _make_mm(false)
+	_mm_clouds = _make_mm(false)
 	_flash = OmniLight3D.new()
 	_flash.light_color = Color(1.0, 0.75, 0.45)
 	_flash.omni_range = 40.0
@@ -44,6 +46,9 @@ func _make_mm(additive: bool) -> MultiMesh:
 	mat.albedo_texture = _soft_dot()
 	mat.no_depth_test = false
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	# Soft particles: fade where a puff meets the ground instead of a hard cut line.
+	mat.proximity_fade_enabled = true
+	mat.proximity_fade_distance = 3.0
 	quad.material = mat
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -113,6 +118,25 @@ func handle(events: PackedFloat32Array) -> void:
 					_add(_light, pos + Vector3(0, 1.5, 0), 0.4, 6.0, 2.0, Color(1.0, 0.6, 0.25, 1.0))
 					add_fire(pos)
 		i += 9
+
+
+## Draws the simulation's smoke screens: [x, y, z, radius] per cloud (WarSim.smoke_clouds()), each as
+## a cluster of soft grey puffs that drift a little.
+func update_clouds(clouds: PackedFloat32Array, time: float) -> void:
+	const PUFFS := 9
+	var n := clouds.size() / 4
+	_mm_clouds.instance_count = n * PUFFS
+	for c in n:
+		var centre := Vector3(clouds[c * 4], clouds[c * 4 + 1], clouds[c * 4 + 2])
+		var r: float = clouds[c * 4 + 3]
+		for k in PUFFS:
+			# Fixed spread per puff (golden-angle spiral), slow drift.
+			var a := k * 2.39996 + c * 1.3
+			var d := r * 0.55 * sqrt((k + 0.5) / PUFFS)
+			var drift := Vector3(sin(time * 0.05 + k), 0.0, cos(time * 0.04 + k)) * 1.5
+			var p := centre + Vector3(cos(a) * d, (k % 3 - 1) * r * 0.18, sin(a) * d) + drift
+			_mm_clouds.set_instance_transform(c * PUFFS + k, Transform3D(Basis.from_scale(Vector3.ONE * r * 1.15), p))
+			_mm_clouds.set_instance_color(c * PUFFS + k, Color(0.74, 0.74, 0.72, 0.5))
 
 
 ## A wreck burning at `pos` (ground level) for `life` seconds.

@@ -39,12 +39,19 @@
       "tracer_every": 5
     }
   ],
+  "sensors": [
+    "eyes",
+    "optics",
+    "thermal"
+  ],
+  "smoke_salvos": 2,
   "in_service": [
     2017,
     null
   ],
   "sources": [
     "https://en.wikipedia.org/wiki/M1_Abrams",
-    "armour/penetration: rough open-source estimates, they vary widely"
+    "armour/penetration: rough open-source estimates, they vary widely",
+    "Sensors: Gunner's Primary Sight and Commander's Independent Thermal Viewer (thermal); M250/M257 smoke grenade launchers: https://en.wikipedia.org/wiki/M1_Abrams"
   ]
 }
