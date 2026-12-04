@@ -27,6 +27,7 @@ const TARGET_CANDIDATES: usize = 4;
 mod armour;
 mod carriers;
 pub mod damage;
+mod editing;
 mod group_ai;
 mod infantry;
 #[cfg(test)]
@@ -36,6 +37,7 @@ mod roe;
 mod sensors;
 mod triggers;
 pub use armour::Zone;
+pub use editing::UnitRecord;
 pub use group_ai::{Activity, Advance, GroupConfig, Tactic};
 use infantry::{CROUCH, PRONE, near_miss};
 pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
@@ -234,6 +236,10 @@ impl MountState {
     pub fn target(&self) -> Option<u32> {
         (self.target != NO_TARGET).then_some(self.target)
     }
+    /// Rounds left of each load (as in `MountType::loads`), ready ones included.
+    pub fn rounds(&self) -> &[u32] {
+        &self.stocks
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -283,6 +289,8 @@ pub struct Unit {
     pub detached: bool,
     /// The carrier it rides in (hidden, can't fire or be hit, moves with it).
     pub aboard: Option<u32>,
+    /// Taken out by the editor: no casualty, wreck or body.
+    pub removed: bool,
     /// Soldiers riding in this vehicle.
     pub riders: Vec<u32>,
     /// Letting its riders out (one every `carriers::EXIT_EVERY` s once stopped).
@@ -672,6 +680,9 @@ impl Sim {
     pub fn type_by_id(&self, id: &str) -> Option<usize> {
         self.type_index.get(id).copied()
     }
+    pub fn weapon_types(&self) -> &[WeaponType] {
+        &self.weapons
+    }
     pub fn ammo_types(&self) -> &[AmmoType] {
         &self.ammo
     }
@@ -790,6 +801,7 @@ impl Sim {
             script: Script::default(),
             detached: false,
             aboard: None,
+            removed: false,
             riders: Vec::new(),
             unloading: false,
             unload_in: 0.0,

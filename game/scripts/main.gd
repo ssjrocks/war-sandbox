@@ -45,6 +45,7 @@ var accumulator := 0.0
 var time_scale := 1.0
 var paused := false
 var _outcome_shown := false
+var _inspect_in := 0.0  ## the inspector refreshes a few times a second
 var speed_index := 1
 # Bench bookkeeping
 var bench_time := 0.0
@@ -225,6 +226,11 @@ func _process(delta: float) -> void:
 	audio.update(float(s["time"]), cam.global_position)
 	cmd.update_view(alpha)
 	ui.set_clock(float(s["time"]))
+	_inspect_in -= delta
+	if _inspect_in <= 0.0:
+		_inspect_in = 0.25
+		var sel: PackedInt32Array = cmd._alive_selected()
+		ui.show_inspector(sim.unit_info(sel[0]) if not sel.is_empty() else {})
 	if ui._roe_panel.visible:
 		var ids: PackedInt32Array = cmd._alive_selected()
 		var doing := ""
