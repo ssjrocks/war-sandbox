@@ -1,7 +1,7 @@
 {
   "id": "tanks_vs_infantry",
-  "name": "Two T-90M against a rifle platoon with no anti-tank weapons",
-  "description": "Small arms can't hurt the tanks; their HE shells and coaxial machine guns break the platoon in the open.",
+  "name": "Two T-90M against a rifle platoon, beyond anti-tank range",
+  "description": "At 800 m the platoon's AT4s (300 m) can't reach and rifles can't hurt the tanks; HE shells and coaxial machine guns break the platoon in the open.",
   "map": {
     "kind": "flat",
     "size_m": 2000

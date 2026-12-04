@@ -1,0 +1,17 @@
+{
+  "id": "at4_heat",
+  "name": "84 mm AT4 HEAT",
+  "kind": "heat",
+  "calibre_mm": 84,
+  "muzzle_velocity_mps": 285,
+  "drag": {
+    "model": "constant",
+    "k": 0.0002
+  },
+  "damage": 300,
+  "penetration_mm": 420,
+  "sources": [
+    "https://en.wikipedia.org/wiki/AT4",
+    "penetration ~420 mm RHA (manufacturer figure for the standard HEAT round)"
+  ]
+}

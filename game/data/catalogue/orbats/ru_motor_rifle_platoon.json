@@ -5,7 +5,11 @@
   "units": [
     {
       "unit": "ru_rifleman",
-      "count": 24
+      "count": 21
+    },
+    {
+      "unit": "ru_grenadier",
+      "count": 3
     },
     {
       "unit": "ru_machine_gunner",
@@ -13,5 +17,5 @@
     }
   ],
   "frontage_m": 250,
-  "notes": "Dismounted infantry of three IFV squads; vehicles not modelled yet."
+  "notes": "Dismounted infantry of three IFV squads, each with a machine gunner and an RPG grenadier; vehicles not modelled yet."
 }

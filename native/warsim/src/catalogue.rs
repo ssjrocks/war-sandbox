@@ -73,6 +73,8 @@ pub enum WeaponClass {
     Rifle,
     MachineGun,
     TankGun,
+    /// Shoulder-fired anti-tank rocket or recoilless launcher.
+    Launcher,
 }
 
 /// A weapon. Fire is modelled as bursts: `burst` rounds at `cyclic_rpm`, averaging `rof_rpm`.
@@ -182,6 +184,8 @@ pub enum MountKind {
     Main,
     /// A machine gun aligned with the main gun.
     Coax,
+    /// A soldier's second weapon (an anti-tank launcher).
+    Secondary,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

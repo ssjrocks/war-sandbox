@@ -80,11 +80,20 @@
   ],
   "$defs": {
     "WeaponClass": {
-      "type": "string",
-      "enum": [
-        "rifle",
-        "machine_gun",
-        "tank_gun"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "rifle",
+            "machine_gun",
+            "tank_gun"
+          ]
+        },
+        {
+          "description": "Shoulder-fired anti-tank rocket or recoilless launcher.",
+          "type": "string",
+          "const": "launcher"
+        }
       ]
     }
   }

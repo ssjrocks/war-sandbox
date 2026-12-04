@@ -287,3 +287,72 @@ mod tests {
         assert!(down[0] > down[1] && down[1] > down[2], "{down:?}");
     }
 }
+
+#[cfg(test)]
+mod launcher_tests {
+    use crate::catalogue::Catalogue;
+    use crate::{Heightfield, Sim, SimConfig};
+    use std::f32::consts::FRAC_PI_2;
+    use std::path::Path;
+
+    fn cat() -> Catalogue {
+        Catalogue::load_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/data/catalogue"),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn an_at4_gets_through_a_tanks_side() {
+        // A T-90M side-on 150 m away (it doesn't shoot back); a US rifleman with one AT4. The rifle
+        // can't hurt it; the AT4 hits, and gets through the hull side (400 CE) but not the turret
+        // side (500 CE): aimed at the middle, about half its hits are on the turret.
+        let (mut hits, mut pens) = (0, 0);
+        for seed in 0..10 {
+            let mut s = Sim::new(
+                SimConfig::default(),
+                Heightfield::flat(501, 501, 2.0, 0.0),
+                cat(),
+                seed,
+            );
+            let tank = s.spawn("t_90m", 1, 0.0, 0.0, 0.0).unwrap(); // facing north: its side to the west
+            s.units[tank as usize].mounts.clear();
+            s.spawn("us_rifleman_at", 0, -150.0, 0.0, -FRAC_PI_2)
+                .unwrap();
+            for _ in 0..(40.0 / 0.05) as usize {
+                s.step();
+            }
+            hits += (s.stats().hits > 0) as u32;
+            pens += (s.stats().penetrations > 0) as u32;
+        }
+        assert!(hits >= 8, "the AT4 hit in {hits} of 10 tries");
+        assert!(pens >= 2, "and got through in {pens} of 10");
+    }
+
+    #[test]
+    fn rockets_lead_a_crossing_tank() {
+        // A T-90M drives north across a grenadier's front at 200 m; the RPG has to aim ahead of it.
+        let mut hits = 0;
+        for seed in 0..10 {
+            let mut s = Sim::new(
+                SimConfig::default(),
+                Heightfield::flat(801, 801, 2.0, 0.0),
+                cat(),
+                seed,
+            );
+            let tank = s.spawn("t_90m", 1, 0.0, 150.0, 0.0).unwrap();
+            s.units[tank as usize].mounts.clear();
+            s.order(tank, crate::sim::Order::MoveTo { x: 0.0, z: -400.0 });
+            let g = s.spawn("ru_grenadier", 0, -200.0, 0.0, -FRAC_PI_2).unwrap();
+            // No rifle rounds: only the RPG.
+            let rifle = &mut s.units[g as usize].mounts[0];
+            rifle.stocks.iter_mut().for_each(|n| *n = 0);
+            rifle.in_mag = 0;
+            for _ in 0..(35.0 / 0.05) as usize {
+                s.step();
+            }
+            hits += (s.stats().hits > 0) as u32;
+        }
+        assert!(hits >= 5, "hit the crossing tank in {hits} of 10 tries");
+    }
+}

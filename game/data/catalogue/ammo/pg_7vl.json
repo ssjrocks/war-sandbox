@@ -1,0 +1,18 @@
+{
+  "id": "pg_7vl",
+  "name": "93 mm PG-7VL HEAT (RPG-7V2)",
+  "kind": "heat",
+  "calibre_mm": 93,
+  "muzzle_velocity_mps": 250,
+  "drag": {
+    "model": "constant",
+    "k": 0.0002
+  },
+  "damage": 300,
+  "penetration_mm": 500,
+  "sources": [
+    "https://en.wikipedia.org/wiki/RPG-7",
+    "the rocket leaves at ~115 m/s and boosts to ~300 m/s; modelled at a flat 250 m/s",
+    "penetration ~500 mm RHA, open-source figure"
+  ]
+}

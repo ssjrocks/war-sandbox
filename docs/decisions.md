@@ -2,6 +2,19 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 5c, infantry anti-tank weapons and target lead
+
+- **Weapons**: AT4 (84 mm HEAT, 420 mm, 285 m/s, one per fire team: 6 per US platoon, one round each) and RPG-7V2 with
+  PG-7VL (93 mm HEAT, 500 mm, flat 250 m/s standing in for the boosted rocket; one grenadier per Russian squad,
+  3 rockets). New weapon class `launcher` (lay 2 s), mount kind `secondary`; launchers only engage vehicles.
+- **Lead**: every shot aims where the target will be after the round's time of flight (fire control fully, soldiers
+  70 %), from each unit's velocity over the last tick. Without it, a 250 m/s rocket misses a tank crossing at
+  12 m/s by ~10 m at 200 m.
+- **Effect**: against a T-90M side-on at 150 m an AT4 nearly always hits but gets through only on the hull side
+  (400 CE): its middle-of-target aim puts about half the hits on the turret side (500 CE). In the 250 m ambush
+  scenario the platoon knocks out a tank in ~20 % of runs before high explosive breaks it; at 800 m it can't reach.
+  The demo is now even (50/50).
+
 ## 2026-12-04: Phase 2 step 5b, crew, components and kill states
 
 Code: `native/warsim/src/sim/damage.rs`. Vehicle hit points are gone: what a penetration does depends on what it hits.

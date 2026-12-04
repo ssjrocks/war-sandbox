@@ -245,6 +245,11 @@
           "description": "A machine gun aligned with the main gun.",
           "type": "string",
           "const": "coax"
+        },
+        {
+          "description": "A soldier's second weapon (an anti-tank launcher).",
+          "type": "string",
+          "const": "secondary"
         }
       ]
     },

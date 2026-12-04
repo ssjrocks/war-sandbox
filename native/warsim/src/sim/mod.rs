@@ -207,6 +207,8 @@ pub struct Unit {
     pub team: u8,
     pub pos: [f32; 3],
     pub heading: f32,
+    /// Velocity over the last tick (m/s), for leading moving targets.
+    pub vel: [f32; 3],
     pub hp: f32,
     /// In action: not incapacitated, killed or destroyed.
     pub alive: bool,
@@ -496,6 +498,7 @@ impl Sim {
                     WeaponClass::Rifle => 0.6,
                     WeaponClass::MachineGun => 1.0,
                     WeaponClass::TankGun => 3.0,
+                    WeaponClass::Launcher => 2.0,
                 },
             })
             .collect();
@@ -674,6 +677,7 @@ impl Sim {
             team,
             pos: [x, self.terrain.height_at(x, z), z],
             heading,
+            vel: [0.0; 3],
             hp: t.hp,
             alive: true,
             moving: false,
@@ -797,7 +801,16 @@ impl Sim {
         self.grid.rebuild(&self.units);
         self.update_targets();
         self.update_infantry();
+        let before: Vec<[f32; 3]> = self.units.iter().map(|u| u.pos).collect();
         self.move_units();
+        let dt = self.cfg.tick;
+        for (u, b) in self.units.iter_mut().zip(before) {
+            u.vel = [
+                (u.pos[0] - b[0]) / dt,
+                (u.pos[1] - b[1]) / dt,
+                (u.pos[2] - b[2]) / dt,
+            ];
+        }
         self.fire_mounts();
         self.update_projectiles();
         self.time += self.cfg.tick as f64;
@@ -1200,11 +1213,22 @@ impl Sim {
         ammo_i: usize,
     ) {
         let ty = &self.types[self.units[shooter].ty];
-        let to = self.centre(target);
+        let mut to = self.centre(target);
         let eye = self.eye(shooter);
+        let a = &self.ammo[ammo_i];
+        // Lead a moving target by where it will be when the round arrives: fire control does it
+        // fully, a soldier's estimate gets about 70 % of it.
+        let range0 = ((to[0] - eye[0]).powi(2) + (to[2] - eye[2]).powi(2)).sqrt();
+        let (tof, _, _) = a.aim.at(range0);
+        let lead = if ty.vehicle { 1.0 } else { 0.7 } * tof;
+        let tv = self.units[target].vel;
+        to = [
+            to[0] + tv[0] * lead,
+            to[1] + tv[1] * lead,
+            to[2] + tv[2] * lead,
+        ];
         let (dx, dy, dz) = (to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]);
         let range = (dx * dx + dz * dz).sqrt().max(0.1);
-        let a = &self.ammo[ammo_i];
         let v = a.muzzle_velocity;
         // Fire control knows the round's drop at this range (from its aim table).
         let (_, drop, _) = a.aim.at(range);
