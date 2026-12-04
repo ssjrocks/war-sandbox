@@ -2,6 +2,44 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: Phase 4 step 2c, roads, water, bridges, barriers and power lines on the map
+
+Code: `game/scripts/world/map_dressing.gd`; water levels in `tools/mapforge/ground.py`.
+- **Roads**: OSM roads for vehicles and tracks (467 on suwalki_4km) as strips 2 to 14 m wide (OSM width), every
+  4 m along. Each edge sits 0.16 m (paved) or 0.12 m (dirt) over the ground under it, so a road over a dirt track
+  wins where they meet. Asphalt grey, or dirt brown for tracks and unpaved surfaces. Footpaths are left to the
+  colour map's tint. One mesh per 512 m tile, drawn to 2.5 km, casting no shadows.
+- **Bridges** (9, three of them road bridges): a concrete deck in a straight run between the ground at the way's
+  two ends (never below 0.3 m over the ground between), with a 1 m parapet on each side and piers every 15 m where
+  the ground falls more than 1.5 m below.
+- **Water**: lakes, ponds and reservoirs are flat surfaces at a level that ground.py stores on each area in
+  features.json.
+  - The DEM under water isn't flat (small ponds vary about 1 m; lake shores ramp up a few metres), so the level is
+    the bare ground's 80th percentile inside the area plus 0.15 m.
+  - It is capped at the lowest point of the shore plus 0.25 m, so no slab floats over dry land (checked in the
+    Godot tests).
+  - Rivers 3 m or wider are strips 0.2 m over the ground; ditches are left to the colour map.
+  - The material is dark, glossy and opaque, lit by the sky's reflections. No transparency, so there's no sorting
+    to get wrong.
+- **Barriers**: walls (0.35 m thick, stone), hedges (0.9 m, green) and fences (a sheet with posts every 3 m) along
+  their OSM lines, at their OSM height or 1.8, 1.6 and 1.2 m, drawn to 1.2 km.
+- **Power lines**: a lattice-pylon stand-in at each OSM tower node on the map, with three wires sagging 3 % of the
+  span. One line runs 17 km past the map's edge, so every line is clipped to the map first. Roads, rivers and
+  barriers are clipped too, as OSM ways run on past the edge.
+- **Cost**: building it all takes about 200 ms at load (100 ms before). GPU time per frame (RTX 5080, Xvfb):
+
+  | View | With dressing | Without |
+  |---|---|---|
+  | overview | 1.39 ms | 1.32 ms |
+  | over the Sejny basilica | 1.77 ms | 1.23 ms |
+  | lakes south-west of town | 1.60 ms | 1.42 ms |
+
+- **Tests**: the Godot tests count every road, bridge, lake, river and barrier, and check that no water sits above
+  its shore. A script that failed to compile used to skip its tests and still print `TESTS OK`, so CI now also
+  fails on any `SCRIPT ERROR`.
+- **Not yet**: no road junctions or kerbs (strips just overlap), no water animation or shore foam, and power lines
+  and walls don't block anything in the simulation.
+
 ## 2026-12-05: Phase 4 step 3b, moving round buildings, woods and water
 
 Code: `native/warsim/src/nav.rs` (nav grid, A*), `sim/paths.rs` (units), `move_formation` / `plan_way` in

@@ -142,8 +142,10 @@ jobs:
       - name: GDScript tests
         run: |
           out=$(godot --headless --path game --script res://tests/run_tests.gd -- --no-reports 2>&1)
-          echo "$out" | grep -E "TESTS|FAIL"
+          echo "$out" | grep -E "TESTS|FAIL|SCRIPT ERROR"
           grep -q "TESTS OK" <<<"$out"
+          # A script that fails to compile skips its tests without failing any: count it as a failure.
+          ! grep -q "SCRIPT ERROR" <<<"$out"
 
       - name: Smoke test (Linux export)
         run: |

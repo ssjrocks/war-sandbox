@@ -154,4 +154,36 @@ func _test_map_dressing() -> void:
 	for m in meshes:
 		bottom = minf(bottom, (m as MeshInstance3D).get_aabb().position.y)
 	_check(bottom <= lowest, "buildings sink into the ground, not float (%.1f <= %.1f)" % [bottom, lowest])
+	# Roads for vehicles and every bridge; water areas with a level and rivers 3 m or wider; every barrier.
+	# (Ways that run off the map count when they have a point on it.)
+	var roads := 0
+	var bridges := 0
+	for r in feats["roads"]:
+		var is_bridge: bool = r.get("bridge", false)
+		var on_map := false
+		for q in r["points"]:
+			on_map = on_map or d._on_map(Vector2(float(q[0]), float(q[1])))
+		if (MapDressing.ROAD_KINDS.has(r["kind"]) or is_bridge) and (r["points"] as Array).size() >= 2 and on_map:
+			roads += 1
+			bridges += int(is_bridge)
+	_check(absi(d.road_count - roads) <= 2 and roads > 300 and d.bridge_count == bridges and bridges > 0,
+		"every road and bridge laid (%d of %d, bridges %d of %d)" % [d.road_count, roads, d.bridge_count, bridges])
+	var water := 0
+	for wa in feats["water"]:
+		water += int(wa.has("level") and (wa["points"] as Array).size() >= 4)
+	for r in feats["waterways"]:
+		water += int(float(r.get("width", 0.0)) >= 3.0)
+	_check(d.water_count == water and water > 0, "every lake, pond and river (%d of %d)" % [d.water_count, water])
+	_check(d.barrier_count == (feats["barriers"] as Array).size(), "every wall, fence and hedge")
+	_check(d.pylon_count >= 5, "pylons along the power lines on the map (%d)" % d.pylon_count)
+	# Water lies no higher than its shore's lowest point (no slab floating over dry land).
+	var floating := 0
+	for wa in feats["water"]:
+		if not wa.has("level"):
+			continue
+		var shore := INF
+		for q in wa["points"]:
+			shore = minf(shore, d.ground(float(q[0]), float(q[1])))
+		floating += int(float(wa["level"]) > shore + 0.5)  # 0.25 m, plus nearest vs bilinear ground
+	_check(floating == 0, "water levels sit at their shores (%d too high)" % floating)
 	d.free()
