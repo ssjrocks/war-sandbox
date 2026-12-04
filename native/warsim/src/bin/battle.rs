@@ -4,7 +4,10 @@
 //! `expect` ranges. CI runs the regression scenarios this way.
 //!
 //!   cargo run --release -p warsim --bin battle -- [--runs 20] [--seed 1] [--threads 8] [--check]
-//!       [--json out.json] [--maps DIR] [--catalogue DIR] scenario.json...
+//!       [--json out.json] [--maps DIR] [--catalogue DIR] [--trace SECONDS] scenario.json...
+//!
+//! `--trace S` plays one run (the first seed) and prints each group's state every S seconds: what it
+//! is doing, where it is, its morale and suppression.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,16 +34,24 @@ fn run(
     terrain: &Heightfield,
     cat: &Catalogue,
     seed: u64,
+    trace: Option<f32>,
 ) -> Result<RunResult, String> {
     let mut sim = Sim::new(SimConfig::default(), terrain.clone(), cat.clone(), seed);
     s.apply(&mut sim)?;
     let start = [sim.alive_count(0), sim.alive_count(1)];
     let mut first_shot = [None, None];
+    let mut next_trace = 0.0f32;
     // A side is beaten when it has no one left fighting (everyone out of action or running).
     while (sim.time() as f32) < s.duration_s
         && sim.fighting_count(0) > 0
         && sim.fighting_count(1) > 0
     {
+        if let Some(every) = trace
+            && sim.time() as f32 >= next_trace
+        {
+            print_trace(&sim);
+            next_trace += every;
+        }
         sim.step();
         for e in sim.take_events() {
             if let warsim::Event::Shot { unit, .. } = e {
@@ -48,6 +59,9 @@ fn run(
                 first_shot[team].get_or_insert(sim.time() as f32);
             }
         }
+    }
+    if trace.is_some() {
+        print_trace(&sim);
     }
     let alive = [sim.alive_count(0), sim.alive_count(1)];
     let fighting = [sim.fighting_count(0), sim.fighting_count(1)];
@@ -72,6 +86,50 @@ fn run(
         hits: st.hits,
         first_shot,
     })
+}
+
+fn print_trace(sim: &Sim) {
+    println!(
+        "t={:>5.0}s  blue {} fighting / {} alive   red {} / {}",
+        sim.time(),
+        sim.fighting_count(0),
+        sim.alive_count(0),
+        sim.fighting_count(1),
+        sim.alive_count(1)
+    );
+    for (g, group) in sim.groups().iter().enumerate() {
+        let alive: Vec<_> = group
+            .members
+            .iter()
+            .map(|m| &sim.units()[*m as usize])
+            .filter(|u| u.alive)
+            .collect();
+        if alive.is_empty() {
+            continue;
+        }
+        let n = alive.len() as f32;
+        let (x, z) = alive
+            .iter()
+            .fold((0.0, 0.0), |(x, z), u| (x + u.pos[0] / n, z + u.pos[2] / n));
+        let supp = alive.iter().map(|u| u.suppression.min(1.0)).sum::<f32>() / n;
+        let prone = alive
+            .iter()
+            .filter(|u| u.stance == warsim::sim::Stance::Prone)
+            .count();
+        let moving = alive.iter().filter(|u| u.moving).count();
+        let engaged = alive
+            .iter()
+            .filter(|u| u.mounts.iter().any(|m| m.target().is_some()))
+            .count();
+        println!(
+            "    group {g:>2} {} {:>2} alive  at ({x:>6.0}, {z:>5.0})  {:?}/{:?}{}  supp {supp:.2}  prone {prone} moving {moving} engaged {engaged}",
+            if group.team == 0 { "blue" } else { "red " },
+            alive.len(),
+            group.advance.tactic,
+            group.state,
+            if group.withdrawn { " withdrawn" } else { "" },
+        );
+    }
 }
 
 fn metric(runs: &[RunResult], m: Metric) -> f32 {
@@ -105,6 +163,7 @@ struct Args {
     threads: usize,
     check: bool,
     json: Option<PathBuf>,
+    trace: Option<f32>,
     maps: PathBuf,
     catalogue: PathBuf,
     scenarios: Vec<PathBuf>,
@@ -119,6 +178,7 @@ fn parse_args() -> Result<Args, String> {
         threads: cores.min(8),
         check: false,
         json: None,
+        trace: None,
         maps: repo.join("game/assets/maps"),
         catalogue: repo.join("game/data/catalogue"),
         scenarios: Vec::new(),
@@ -144,11 +204,18 @@ fn parse_args() -> Result<Args, String> {
             }
             "--check" => a.check = true,
             "--json" => a.json = Some(value("--json")?.into()),
+            "--trace" => {
+                a.trace = Some(
+                    value("--trace")?
+                        .parse()
+                        .map_err(|e| format!("--trace: {e}"))?,
+                )
+            }
             "--maps" => a.maps = value("--maps")?.into(),
             "--catalogue" => a.catalogue = value("--catalogue")?.into(),
             "-h" | "--help" => {
                 println!(
-                    "usage: battle [--runs N] [--seed S] [--threads T] [--check] [--json OUT] [--maps DIR] [--catalogue DIR] scenario.json..."
+                    "usage: battle [--runs N] [--seed S] [--threads T] [--check] [--json OUT] [--maps DIR] [--catalogue DIR] [--trace S] scenario.json..."
                 );
                 std::process::exit(0);
             }
@@ -159,7 +226,7 @@ fn parse_args() -> Result<Args, String> {
     if a.scenarios.is_empty() {
         return Err("give at least one scenario file".into());
     }
-    a.runs = a.runs.max(1);
+    a.runs = if a.trace.is_some() { 1 } else { a.runs.max(1) };
     a.threads = a.threads.max(1);
     Ok(a)
 }
@@ -206,7 +273,7 @@ fn main() {
                     let (s, terrain, cat) = (&s, &terrain, &cat);
                     scope.spawn(move || {
                         part.iter()
-                            .map(|&seed| run(s, terrain, cat, seed))
+                            .map(|&seed| run(s, terrain, cat, seed, args.trace))
                             .collect::<Vec<_>>()
                     })
                 })

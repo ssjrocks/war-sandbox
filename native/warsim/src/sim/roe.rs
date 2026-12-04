@@ -118,7 +118,7 @@ impl Sim {
         }
     }
 
-    fn has_fired_on_us(&self, i: usize, target: usize) -> bool {
+    pub(super) fn has_fired_on_us(&self, i: usize, target: usize) -> bool {
         let their = self.units[target].group;
         self.groups
             .get(self.units[i].group as usize)
@@ -331,18 +331,25 @@ mod tests {
             },
         );
         let start_x = s.units()[red[10] as usize].pos[0];
-        let mut retreated = false;
-        for _ in 0..(180.0 / 0.05) as usize {
+        // Run until the pull-back starts, then 30 s more: they head east, away from Blue, whether or
+        // not they make it (runners in the open draw fire).
+        let mut after = None;
+        for k in 0..(180.0 / 0.05) as usize {
             s.step();
-            retreated |= s.stats().retreats > 0;
+            if after.is_none() && s.stats().retreats > 0 {
+                after = Some(k);
+            }
+            if after.is_some_and(|a| k > a + 600) {
+                break;
+            }
         }
-        assert!(retreated, "{:?}", s.stats());
+        assert!(after.is_some(), "{:?}", s.stats());
         let g = s.units()[red[0] as usize].group as usize;
         assert!(s.groups()[g].withdrawn);
-        let movers = red.iter().filter(|u| {
-            let u = &s.units()[**u as usize];
-            u.alive && u.pos[0] > start_x + 20.0
-        });
-        assert!(movers.count() > 0, "some of Red fell back east");
+        let movers = red
+            .iter()
+            .filter(|u| s.units()[**u as usize].pos[0] > start_x + 20.0)
+            .count();
+        assert!(movers > 0, "some of Red fell back east");
     }
 }

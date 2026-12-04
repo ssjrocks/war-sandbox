@@ -140,7 +140,14 @@ func _ready() -> void:
 	if opts.has("fog"):
 		views.fog_team = clampi(int(opts["fog"]), -1, 1)
 	if opts.has("ui-test"):
-		UiTest.run(self)
+		# Loaded by path, so a test that doesn't compile fails the run instead of leaving main.gd
+		# unable to load (and the game idle until killed).
+		var test: GDScript = load("res://tests/ui_test.gd")
+		if test == null or not test.can_instantiate():
+			push_error("ui test: res://tests/ui_test.gd doesn't compile")
+			get_tree().quit(1)
+			return
+		test.run(self)
 
 
 func _new_sim(data: Dictionary) -> RefCounted:
@@ -185,6 +192,9 @@ func _process(delta: float) -> void:
 	audio.update(float(s["time"]), cam.global_position)
 	cmd.update_view(alpha)
 	ui.set_clock(float(s["time"]))
+	if ui._roe_panel.visible:
+		var ids: PackedInt32Array = cmd._alive_selected()
+		ui.set_activity(sim.unit_activity(ids[0]) if not ids.is_empty() else "")
 	ui.set_status("%s · %s · rounds in the air %d · sim %.2f ms · %d FPS%s" % [
 		_side_status("Blue", 0), _side_status("Red", 1), sim.projectile_count(),
 		float(s["last_step_usec"]) / 1000.0, Engine.get_frames_per_second(),

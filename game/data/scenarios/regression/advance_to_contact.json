@@ -1,7 +1,7 @@
 {
   "id": "advance_to_contact",
   "name": "Advance to contact across open ground",
-  "description": "A US rifle platoon advances from 1.2 km on Russian dismounts holding in the open.",
+  "description": "A US rifle platoon advances unsupported from 1.2 km on Russian dismounts lying in the open, by bounding overwatch once in contact. At even odds the attack should fail: movers are seen at once, prone defenders aren't.",
   "map": {
     "kind": "flat",
     "size_m": 3000
@@ -34,12 +34,20 @@
   ],
   "expect": [
     {
+      "metric": "red_win_share",
+      "min": 0.6
+    },
+    {
       "metric": "blue_losses",
-      "min": 5
+      "min": 15
     },
     {
       "metric": "red_losses",
-      "min": 8
+      "min": 5
+    },
+    {
+      "metric": "blue_first_shot",
+      "max": 150
     }
   ]
 }

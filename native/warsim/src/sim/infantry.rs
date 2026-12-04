@@ -67,6 +67,8 @@ pub struct Group {
     pub fired_on_by: Vec<(u32, f64)>,
     /// Pulled back at its rules' casualty limit.
     pub withdrawn: bool,
+    /// Its advance (formation, bounding overwatch, assault).
+    pub advance: super::Advance,
 }
 
 /// Eye height, aim point height and hit radius by stance (metres).
@@ -188,6 +190,7 @@ impl Sim {
             roe: super::RoeSettings::default(),
             fired_on_by: Vec::new(),
             withdrawn: false,
+            advance: super::Advance::default(),
         });
         (self.groups.len() - 1) as u32
     }

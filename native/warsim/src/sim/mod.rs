@@ -26,10 +26,12 @@ const TARGET_CANDIDATES: usize = 4;
 
 mod armour;
 pub mod damage;
+mod group_ai;
 mod infantry;
 mod roe;
 mod sensors;
 pub use armour::Zone;
+pub use group_ai::{Activity, Advance, GroupConfig, Tactic};
 use infantry::{CROUCH, PRONE, near_miss};
 pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
 pub use roe::{Fire, Roe, RoeSettings};
@@ -53,6 +55,7 @@ pub struct SimConfig {
     pub standoff_foot: f32,
     pub infantry: InfantryConfig,
     pub sensors: SensorConfig,
+    pub groups: GroupConfig,
     /// Daylight, 0-1: 1 = day, about 0.3 = a moonlit night. Eyes and optics reach scale with it.
     pub light: f32,
 }
@@ -71,6 +74,7 @@ impl Default for SimConfig {
             standoff_foot: 25.0,
             infantry: InfantryConfig::default(),
             sensors: SensorConfig::default(),
+            groups: GroupConfig::default(),
             light: 1.0,
         }
     }
@@ -95,6 +99,8 @@ pub struct Stats {
     pub smoke_salvos: u64,
     /// Groups that pulled back at their rules' casualty limit.
     pub retreats: u64,
+    /// Bounds completed in bounding overwatch.
+    pub bounds: u64,
     /// High-explosive bursts, and soldiers hit by their fragments.
     pub explosions: u64,
     pub fragment_hits: u64,
@@ -205,6 +211,13 @@ pub struct MountState {
     pub has_aim: bool,
 }
 
+impl MountState {
+    /// The unit this mount is engaging, if any.
+    pub fn target(&self) -> Option<u32> {
+        (self.target != NO_TARGET).then_some(self.target)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Unit {
     pub ty: usize,
@@ -238,6 +251,9 @@ pub struct Unit {
     pub vehicle: damage::VehicleState,
     /// This unit's own rules of engagement (over its group's and side's).
     pub roe: RoeSettings,
+    /// Where its group's tactics want it now (None: hold), when it advances with a group.
+    pub plan_goal: Option<[f32; 2]>,
+    pub in_plan: bool,
     down_for: f32,
     /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
     goal: Option<[f32; 2]>,
@@ -705,6 +721,8 @@ impl Sim {
             smoke_ready: 0.0,
             vehicle: damage::VehicleState::new(),
             roe: RoeSettings::default(),
+            plan_goal: None,
+            in_plan: false,
             down_for: 0.0,
             goal: None,
             goal_in: 0.0,
@@ -813,6 +831,7 @@ impl Sim {
         self.grid.rebuild(&self.units);
         self.update_targets();
         self.update_infantry();
+        self.update_groups();
         let before: Vec<[f32; 3]> = self.units.iter().map(|u| u.pos).collect();
         self.move_units();
         let dt = self.cfg.tick;
@@ -931,8 +950,30 @@ impl Sim {
                     if d2 > range * range || !self.may_engage(i, c.unit as usize, d2.sqrt()) {
                         continue;
                     }
-                    // Armour that can kill it comes first.
-                    let d2 = if vehicle { d2 * 0.25 } else { d2 };
+                    // Target value: armour first (for anti-armour weapons), then whoever is shooting
+                    // at us, machine guns and anti-tank teams; exposed targets over hidden or pinned ones.
+                    let mut f = if vehicle { 0.25 } else { 1.0 };
+                    if self.has_fired_on_us(i, c.unit as usize) {
+                        f *= 0.5;
+                    }
+                    if !vehicle {
+                        let oty = &self.types[other.ty];
+                        let dangerous = oty.class == UnitClass::MachineGunner
+                            || oty
+                                .mounts
+                                .iter()
+                                .any(|m| self.weapons[m.weapon].class == WeaponClass::Launcher);
+                        if dangerous {
+                            f *= 0.6;
+                        }
+                        if other.stance == Stance::Prone {
+                            f *= 1.5;
+                        }
+                        if other.suppression >= self.cfg.infantry.pinned {
+                            f *= 1.3;
+                        }
+                    }
+                    let d2 = d2 * f;
                     if d2 >= best[TARGET_CANDIDATES - 1].0 {
                         continue;
                     }
@@ -991,6 +1032,19 @@ impl Sim {
                 .groups
                 .get(self.units[i].group as usize)
                 .map(|g| g.rally);
+            // In a group's fight (bounding or engaged up close): those not moving cover the others
+            // from the ground; those moving rush.
+            let fighting_advance = self.units[i].in_plan
+                && self.units[i].order == Order::Advance
+                && self
+                    .groups
+                    .get(self.units[i].group as usize)
+                    .is_some_and(|g| {
+                        matches!(
+                            g.advance.tactic,
+                            Tactic::Bounding | Tactic::Engaged | Tactic::Assault
+                        )
+                    });
             let s = self.units[i].suppression;
             let suppressed = soldier && s >= inf.suppressed;
             let pinned = soldier && s >= inf.pinned;
@@ -1025,6 +1079,23 @@ impl Sim {
                         }
                         (Some([x, z]), if ty.vehicle { 6.0 } else { 2.0 })
                     }
+                    Order::Advance if u.in_plan && state == Morale::Steady => match u.plan_goal {
+                        Some(g) if !pinned => {
+                            // With the group: keep moving under fire. In contact, a rush at a run
+                            // (heads down if rounds are close); otherwise a walk, crouched if engaged.
+                            if fighting_advance && soldier {
+                                speed = inf.run_speed;
+                                crouch = suppressed;
+                            } else {
+                                crouch = soldier && (suppressed || engaged);
+                                if crouch {
+                                    speed = inf.crouch_speed;
+                                }
+                            }
+                            (Some(g), if ty.vehicle { 6.0 } else { 2.0 })
+                        }
+                        _ => (None, 0.0),
+                    },
                     Order::Advance
                         if engaged
                             || suppressed
@@ -1063,7 +1134,10 @@ impl Sim {
                         u.order = Order::Hold;
                     }
                 }
-                if soldier && (engaged || suppressed || u.stance != Stance::Stand) {
+                if soldier && fighting_advance {
+                    // Covering the group's bound, or fighting it out: from the ground.
+                    u.stance = Stance::Prone;
+                } else if soldier && (engaged || suppressed || u.stance != Stance::Stand) {
                     // Fighting, under fire, or already down: lie (or stay) down.
                     u.stance = if engaged || suppressed || u.stance == Stance::Prone {
                         Stance::Prone
@@ -1614,6 +1688,46 @@ mod tests {
     const TEST_TYPES: [&str; 2] = ["test_rifleman_blue", "test_rifleman_red"];
 
     #[test]
+    fn riflemen_pick_the_machine_gun_over_a_nearer_rifleman() {
+        let mut s = flat_sim(real_catalogue());
+        let blue = s
+            .spawn("us_rifleman", 0, 0.0, 0.0, -std::f32::consts::FRAC_PI_2)
+            .unwrap() as usize;
+        let rifle = s
+            .spawn("ru_rifleman", 1, 200.0, 5.0, std::f32::consts::FRAC_PI_2)
+            .unwrap();
+        let mg = s
+            .spawn(
+                "ru_machine_gunner",
+                1,
+                225.0,
+                -5.0,
+                std::f32::consts::FRAC_PI_2,
+            )
+            .unwrap();
+        s.set_team_roe(
+            1,
+            RoeSettings {
+                fire: Some(Fire::Hold),
+                ..Default::default()
+            },
+        );
+        let mut on = [0u32; 2];
+        for _ in 0..(20.0 / 0.05) as usize {
+            s.step();
+            match s.units[blue].mounts[0].target {
+                t if t == rifle => on[0] += 1,
+                t if t == mg => on[1] += 1,
+                _ => {}
+            }
+        }
+        assert!(
+            on[1] > on[0] * 3,
+            "ticks on rifleman, machine gunner: {on:?}"
+        );
+    }
+
+    #[test]
     fn same_seed_same_battle() {
         let run = || {
             let mut s = Sim::new(
@@ -1673,7 +1787,7 @@ mod tests {
         }
         let st = s.stats();
         assert!(st.shots > 100, "{st:?}");
-        assert!(st.hits > 10, "{st:?}");
+        assert!(st.hits >= 5, "{st:?}"); // both sides go prone once the groups are in contact
         assert!(st.kills > 0, "{st:?}");
         assert_eq!(st.kills as usize, 20 - s.alive_count(0) - s.alive_count(1));
         let events = s.take_events();

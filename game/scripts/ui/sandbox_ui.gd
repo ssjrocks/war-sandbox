@@ -32,6 +32,7 @@ var _team_buttons: Array[Button] = []
 var _speed_buttons: Array[Button] = []
 var _roe_panel: PanelContainer
 var _roe_title: Label
+var _activity: Label
 var _roe_fire: Array[Button] = []
 var _roe_range: Array[Button] = []
 var _roe_retreat: Array[Button] = []
@@ -116,6 +117,10 @@ func _build_roe_panel() -> void:
 	_roe_panel.add_child(box)
 	_roe_title = Label.new()
 	box.add_child(_roe_title)
+	_activity = Label.new()
+	_activity.add_theme_font_size_override("font_size", 12)
+	_activity.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
+	box.add_child(_activity)
 	var row := func(label: String, names: Array, into: Array[Button], emit: Callable) -> void:
 		var h := HBoxContainer.new()
 		var l := Label.new()
@@ -158,6 +163,11 @@ func show_roe(count: int, roe: Dictionary) -> void:
 	var at: float = roe.get("retreat_at", 1.0)
 	for k in _roe_retreat.size():
 		_roe_retreat[k].set_pressed_no_signal(is_equal_approx(ROE_RETREATS[k], at))
+
+
+## What the first selected unit is doing ("bounding forward"...), under the panel's title.
+func set_activity(text: String) -> void:
+	_activity.text = "Now: " + text if text != "" else ""
 
 
 func _build_footer(credits_text: String) -> void:
