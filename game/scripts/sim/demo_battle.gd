@@ -1,24 +1,37 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 class_name DemoBattle
 extends RefCounted
-## The battle the sandbox starts with: a NATO rifle platoon and two Abrams in the west, a Russian
-## motor rifle platoon and two T-90Ms in the east, all advancing. The infantry start at the edge of
-## rifle range, so machine guns open first and the rifles join within seconds; the tanks start
-## behind them, in range of each other. The site is an open slope west of Sejny where most of each
-## line can see the other (found with tools/mapforge/find_battle_site.py; much of the map is
-## crests and forest canopy that block sight).
+## The battle the sandbox starts with, read from a scenario file (forces, positions, orders): a US
+## rifle platoon and two Abrams against a Russian motor rifle platoon (dismounted) and two T-90M on
+## an open slope west of Sejny (site chosen with tools/mapforge/find_battle_site.py). The headless
+## runner plays the same file (`cargo run -p warsim --bin battle`).
 
-const CENTRE := Vector3(-950, 0, -100)
+const SCENARIO := "res://data/scenarios/demo_sejny.json"
+## Camera framing for the demo's layout: infantry lines 250 m east and west of the centre, tanks
+## 400 m out and 60 m to the side.
 const INFANTRY_X := 250.0
 const TANK_X := 400.0
 const TANK_Z := 60.0
 
+static var _data := {}
 
-static func spawn(s: RefCounted, infantry_x := INFANTRY_X, tank_x := TANK_X, centre := CENTRE) -> PackedInt32Array:
-	var ids := PackedInt32Array()
-	ids.append_array(s.spawn_orbat("us_rifle_platoon", 0, centre + Vector3(-infantry_x, 0, 0), -PI / 2.0))
-	ids.append_array(s.spawn_orbat("us_tank_section", 0, centre + Vector3(-tank_x, 0, TANK_Z), -PI / 2.0))
-	ids.append_array(s.spawn_orbat("ru_motor_rifle_platoon", 1, centre + Vector3(infantry_x, 0, 0), PI / 2.0))
-	ids.append_array(s.spawn_orbat("ru_tank_section", 1, centre + Vector3(tank_x, 0, -TANK_Z), PI / 2.0))
-	s.order_advance(ids)
-	return ids
+
+static func data() -> Dictionary:
+	if _data.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(SCENARIO))
+		_data = parsed if parsed is Dictionary else {}
+	return _data
+
+
+## The scenario's centre (where cameras look first), on the ground plane.
+static func centre() -> Vector3:
+	var c: Array = data().get("centre", [0.0, 0.0])
+	return Vector3(float(c[0]), 0.0, float(c[1]))
+
+
+## Spawns the scenario's forces into the sim; returns problems (empty when it worked).
+static func spawn(s: RefCounted, path := SCENARIO) -> PackedStringArray:
+	var errs: PackedStringArray = s.spawn_scenario(FileAccess.get_file_as_string(path))
+	for e in errs:
+		push_error("scenario %s: %s" % [path, e])
+	return errs

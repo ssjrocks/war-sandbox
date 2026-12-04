@@ -8,6 +8,7 @@ pub mod ballistics;
 pub mod catalogue;
 pub mod heightfield;
 pub mod rng;
+pub mod scenario;
 pub mod sim;
 
 pub use catalogue::Catalogue;

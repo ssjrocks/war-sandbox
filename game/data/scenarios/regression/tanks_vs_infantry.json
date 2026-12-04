@@ -1,0 +1,44 @@
+{
+  "id": "tanks_vs_infantry",
+  "name": "Two T-90M against a rifle platoon with no anti-tank weapons",
+  "description": "Small arms can't hurt the tanks; their coaxial machine guns work through the platoon.",
+  "map": {
+    "kind": "flat",
+    "size_m": 2000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 600,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -400,
+        0
+      ],
+      "facing_deg": 90
+    },
+    {
+      "orbat": "ru_tank_section",
+      "team": 1,
+      "at": [
+        400,
+        0
+      ],
+      "facing_deg": 270
+    }
+  ],
+  "expect": [
+    {
+      "metric": "red_vehicle_losses",
+      "max": 0
+    },
+    {
+      "metric": "blue_losses",
+      "min": 8
+    }
+  ]
+}

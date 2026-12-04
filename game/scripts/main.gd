@@ -248,7 +248,7 @@ func _build_environment() -> void:
 
 ## Camera presets around the demo battle (yaw 0 looks north; negative yaw looks from the west).
 func _camera_view(name: String) -> void:
-	var c := DemoBattle.CENTRE
+	var c := DemoBattle.centre()
 	match name:
 		"overview":
 			cam.look_from(c, 0.0, deg_to_rad(38.0), 950.0)
