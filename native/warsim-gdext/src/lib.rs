@@ -5,7 +5,7 @@
 use godot::prelude::*;
 use warsim::catalogue::{Source, UnitClass};
 use warsim::scenario::Scenario;
-use warsim::sim::{Fire, Morale, Stance, Wound};
+use warsim::sim::{Fire, Formation, Morale, Stance, Task, Wound};
 use warsim::{Catalogue, Event, Heightfield, ImpactKind, Order, Sim, SimConfig};
 
 struct WarsimExtension;
@@ -218,6 +218,61 @@ impl WarSim {
         for id in ids.as_slice() {
             sim.order(*id as u32, Order::Advance);
         }
+    }
+
+    /// Adds a waypoint (one per unit, in `targets`) to the end of each unit's route: after the point it
+    /// is already moving to, or its queued moves.
+    #[func]
+    fn queue_move(&mut self, ids: PackedInt32Array, targets: PackedVector3Array) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        for (id, t) in ids.as_slice().iter().zip(targets.as_slice()) {
+            let Some((detached, queued, order)) = sim
+                .units()
+                .get(*id as usize)
+                .map(|u| (u.detached, !u.script.is_empty(), u.order))
+            else {
+                continue;
+            };
+            let mv = |x: f32, z: f32| Task::Move {
+                route: vec![[x, z]],
+                formation: Formation::Line,
+                until: None,
+            };
+            if !(detached && queued)
+                && let Order::MoveTo { x, z } = order
+            {
+                let _ = sim.queue_task(*id as u32, mv(x, z));
+            }
+            let _ = sim.queue_task(*id as u32, mv(t.x, t.z));
+        }
+    }
+
+    /// The points a unit still has to reach (its own queued moves, its move order, or its group's
+    /// route when it moves with its group), on the ground.
+    #[func]
+    fn unit_route(&self, index: i64) -> PackedVector3Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedVector3Array::new();
+        };
+        let Some(u) = sim.units().get(index.max(0) as usize) else {
+            return PackedVector3Array::new();
+        };
+        let mut pts: Vec<[f32; 2]> = Vec::new();
+        if u.order == Order::FollowGroup && !u.detached {
+            if let Some(g) = sim.groups().get(u.group as usize) {
+                pts = g.script.route_ahead();
+            }
+        } else if !u.script.is_empty() {
+            pts = u.script.route_ahead();
+        } else if let Order::MoveTo { x, z } = u.order {
+            pts.push([x, z]);
+        }
+        if !u.alive {
+            pts.clear();
+        }
+        pts.iter()
+            .map(|p| Vector3::new(p[0], sim.terrain().height_at(p[0], p[1]), p[1]))
+            .collect()
     }
 
     /// Runs `ticks` simulation ticks.

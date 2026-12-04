@@ -67,6 +67,8 @@ pub enum Activity {
     Holding,
     Firing,
     Moving,
+    /// Moving with its group, in formation along a route.
+    Marching,
     Advancing,
     /// Bounding: moving to the next line while the others cover.
     Rushing,
@@ -86,6 +88,7 @@ impl Activity {
             Activity::Holding => "holding",
             Activity::Firing => "firing",
             Activity::Moving => "moving",
+            Activity::Marching => "moving in formation",
             Activity::Advancing => "advancing in line",
             Activity::Rushing => "bounding forward",
             Activity::Covering => "covering the bound",
@@ -314,6 +317,7 @@ impl Sim {
                 }
             }
             Order::MoveTo { .. } => Activity::Moving,
+            Order::FollowGroup => Activity::Marching,
             Order::Advance => match group.filter(|_| u.in_plan).map(|g| g.advance.tactic) {
                 Some(Tactic::Travelling) => Activity::Advancing,
                 Some(Tactic::Bounding) if u.plan_goal.is_some() => Activity::Rushing,

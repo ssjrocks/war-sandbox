@@ -8,6 +8,17 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 3). Done when: a "convoy ambush" and a "company attack on a village" are
 built in-game, saved and reloaded.
 
+| Phase 3 step | State |
+|---|---|
+| 1a. Order queues: routes, formations (line, column, wedge), completion conditions; scenario `orders`; Shift + right click | Done (`sim/orders.rs`) |
+| 1b. Troop carriers (M2A4 Bradley, BTR-82A) with mount and dismount | Next |
+| 2. Triggers, actions and flags; a timeline UI | |
+| 3. Mixed mode ("scripted, then automatic"; "strict") | |
+| 4. Scenario save/load in the game; ORBAT templates (section, platoon, company) for both sides | |
+| 5. Editor UX: drag-place, rotate, copy/paste, undo/redo, area painting, route drawing, unit inspector | |
+| 6. Spectator v1: follow and orbit cameras, free camera, slow motion, info overlays | |
+| 7. Release v0.3.0 (v0.2.x releases along the way) | |
+
 ## Phase 2: done (v0.2.0, real combat model)
 
 | Phase 2 step | State |
@@ -77,7 +88,8 @@ crossfire, tanks; or `--look=X,Z,YAW,PITCH,DIST`; `--fog=0|1` for a side's view)
   `~/.local/share/godot/export_templates/4.7.2.stable/`.
 - Blender 5.2.5 LTS: `~/.local/opt/blender/`, on PATH as `blender`.
 - Rust: rustup toolchain 1.98.1 (+ `x86_64-pc-windows-gnu`). Ubuntu's `/usr/bin/cargo` is too old;
-  scripts put `~/.cargo/bin` first on PATH.
+  scripts put `~/.cargo/bin` first on PATH. If rustup is missing: install it with `--no-modify-path`, then
+  `rustup toolchain install` in `native/` (reads `rust-toolchain.toml`).
 - MinGW-w64, git-lfs: apt.
 - mapforge Python venv: `tools/mapforge/.venv` (rasterio, numpy, pyproj); recreate with
   `python3 -m venv tools/mapforge/.venv && tools/mapforge/.venv/bin/pip install rasterio numpy pyproj`.

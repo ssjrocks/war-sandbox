@@ -69,6 +69,8 @@ pub struct Group {
     pub withdrawn: bool,
     /// Its advance (formation, bounding overwatch, assault).
     pub advance: super::Advance,
+    /// Its order queue (from the scenario or the editor).
+    pub script: super::Script,
 }
 
 /// Eye height, aim point height and hit radius by stance (metres).
@@ -191,6 +193,7 @@ impl Sim {
             fired_on_by: Vec::new(),
             withdrawn: false,
             advance: super::Advance::default(),
+            script: super::Script::default(),
         });
         (self.groups.len() - 1) as u32
     }

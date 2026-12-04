@@ -17,7 +17,7 @@ const ROE_RANGES := [0.0, 500.0, 300.0, 150.0]
 const ROE_RETREATS := [1.0, 0.5, 0.25]
 
 const HELP := """Camera: WASD pan · Q/E turn · R/F tilt · wheel zoom · middle-drag orbit (Shift: pan)
-Units: left click / drag to select · right click to move · H hold · G advance · Esc deselect
+Units: left click / drag to select · right click to move (Shift: add a waypoint) · H hold · G advance · Esc deselect
 Time: Space pause · 1 slow · 2 normal · 3 fast · 4 faster · Tab hides the panel · V fog of war"""
 
 var team := 0

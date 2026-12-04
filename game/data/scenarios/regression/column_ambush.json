@@ -1,0 +1,80 @@
+{
+  "id": "column_ambush",
+  "name": "Column marches into an ambush",
+  "description": "A Russian platoon marches south in column along a track, returning fire only; a US platoon 200 m to the side holds fire to 250 m. Scripted: the column marches until it's fired on, then attacks.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        100,
+        0
+      ],
+      "facing_deg": 90,
+      "order": "hold",
+      "roe": {
+        "max_range_m": 250
+      }
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        300,
+        -450
+      ],
+      "facing_deg": 180,
+      "orders": [
+        {
+          "move": {
+            "route": [
+              [
+                300,
+                -300
+              ],
+              [
+                300,
+                600
+              ]
+            ],
+            "formation": "column",
+            "until": "contact"
+          }
+        },
+        {
+          "advance": {}
+        }
+      ],
+      "roe": {
+        "fire": "return_fire"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_win_share",
+      "min": 0.8
+    },
+    {
+      "metric": "red_losses",
+      "min": 10
+    },
+    {
+      "metric": "blue_losses",
+      "max": 10
+    },
+    {
+      "metric": "blue_first_shot",
+      "min": 90
+    }
+  ]
+}
