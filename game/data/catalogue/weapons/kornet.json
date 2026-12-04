@@ -1,0 +1,19 @@
+{
+  "id": "kornet",
+  "name": "9P163-1 Kornet launcher",
+  "class": "atgm",
+  "ammo": [
+    "9m133"
+  ],
+  "rof_rpm": 2,
+  "burst": 1,
+  "cyclic_rpm": 60,
+  "magazine": 1,
+  "reload_s": 30,
+  "dispersion_mrad": 0.3,
+  "max_range_m": 5500,
+  "sources": [
+    "https://en.wikipedia.org/wiki/9M133_Kornet",
+    "tripod launcher; the second crewman loads the next tube"
+  ]
+}

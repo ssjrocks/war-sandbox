@@ -2,6 +2,34 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 1c, guided missiles
+
+Code: `steer_missile` / `over_target` in `native/warsim/src/sim/mod.rs`, tests in `sim/missile_tests.rs`; catalogue
+`tow_2b`, `9m133`, `tow_launcher`, `kornet`, `ru_kornet_team`, ORBAT `ru_atgm_section`.
+- **Command guidance**: ammunition with `guided` flies at `speed_mps` (TOW-2B 200, Kornet 250) and turns toward
+  its target's current position at up to `turn_g` each tick, with no drag or drop.
+  - It needs its gunner in action, not pinned, and still able to see the target. Lose any of that and guidance is
+    gone for good: the missile flies on ballistically and misses anything moving.
+  - The gunner's launcher is busy until the missile arrives.
+- **Top attack** (TOW-2B): it aims 2 m above the target's roof and fires down into the roof when it passes over
+  it, so a hit is on the roof whatever the angle. 400 mm can't get through a T-90M's turret front but does through
+  its roof.
+- **New**: weapon class `atgm` (4 s lay), mount kind `missile`. The Bradley carries a twin TOW launcher (2 ready,
+  5 stowed, a minute to reload). Russia gets a Kornet team, two men drawn as one soldier, slow on foot.
+  Missiles show a white flare.
+- **Alert stance**: soldiers holding a position now lie down once their side has seen an enemy in the last 20 s.
+  Before, they stood in the open until engaged, so an Abrams' thermal sight found a Kornet team at 3 km in seconds.
+  The defence scenarios moved a little toward the defenders.
+- **Regression**:
+  - `tanks_vs_kornets`: two Abrams advance on two Kornet teams. The teams fire at about 2.9 km in self-defence, but
+    the tanks' high explosive kills the gunners during the 11 s flights, so Blue wins every run. That's the real
+    weakness of command guidance.
+  - `bradleys_vs_tanks`: four Bradleys hold against two T-90Ms. A TOW at 3 km takes 15 s; the tanks' darts take
+    2 s, so Red wins 95 %, with TOWs killing 0.6 tanks per run.
+- **Known issue**: tank guns hit nearly every time at 2-3 km (4 hits from 4 shots in the duel). Dispersion is only
+  0.15 mrad and fire control knows the exact range. A fire-control error model (ranging, cant, crosswind) should
+  bring first-round hits at 3 km nearer the 50-70 % usually quoted.
+
 ## 2026-12-04: Phase 3 step 1b, troop carriers
 
 Code: `native/warsim/src/sim/carriers.rs`, `mount` / `dismount` in `sim/orders.rs`; catalogue `m2a4_bradley`,

@@ -28,6 +28,17 @@
       "description": "How the round slows down in flight.",
       "$ref": "#/$defs/Drag"
     },
+    "guided": {
+      "description": "A guided missile: flies at `speed_mps` and steers onto its target while the gunner can see it.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Guidance"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "id": {
       "type": "string"
     },
@@ -176,6 +187,32 @@
             "k"
           ]
         }
+      ]
+    },
+    "Guidance": {
+      "description": "How a guided missile flies (command-guided: the gunner keeps the target in his sight).",
+      "type": "object",
+      "properties": {
+        "speed_mps": {
+          "description": "Average flight speed, m/s.",
+          "type": "number",
+          "format": "float"
+        },
+        "top_attack": {
+          "description": "Flies just above the line of sight and fires down into the roof as it passes over (TOW-2B).",
+          "type": "boolean",
+          "default": false
+        },
+        "turn_g": {
+          "description": "How hard it can turn, in g.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "speed_mps",
+        "turn_g"
       ]
     }
   }

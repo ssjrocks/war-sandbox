@@ -49,6 +49,9 @@ pub struct Ammo {
     /// Blast and fragments where it bursts (high-explosive and multi-purpose rounds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blast: Option<Blast>,
+    /// A guided missile: flies at `speed_mps` and steers onto its target while the gunner can see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guided: Option<Guidance>,
     /// Public references for the numbers.
     pub sources: Vec<String>,
 }
@@ -77,6 +80,21 @@ pub enum WeaponClass {
     Launcher,
     /// A vehicle's 20-40 mm cannon (bursts of darts or high explosive).
     Autocannon,
+    /// Anti-tank guided missile launcher (vehicle or crew-served).
+    Atgm,
+}
+
+/// How a guided missile flies (command-guided: the gunner keeps the target in his sight).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Guidance {
+    /// Average flight speed, m/s.
+    pub speed_mps: f32,
+    /// How hard it can turn, in g.
+    pub turn_g: f32,
+    /// Flies just above the line of sight and fires down into the roof as it passes over (TOW-2B).
+    #[serde(default)]
+    pub top_attack: bool,
 }
 
 /// A weapon. Fire is modelled as bursts: `burst` rounds at `cyclic_rpm`, averaging `rof_rpm`.
@@ -192,6 +210,8 @@ pub enum MountKind {
     Coax,
     /// A soldier's second weapon (an anti-tank launcher).
     Secondary,
+    /// A vehicle's missile launcher.
+    Missile,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

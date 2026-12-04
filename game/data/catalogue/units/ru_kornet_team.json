@@ -1,0 +1,51 @@
+{
+  "id": "ru_kornet_team",
+  "name": "Kornet anti-tank team (Russian Ground Forces)",
+  "faction": "ru",
+  "class": "rifleman",
+  "mobility": {
+    "kind": "foot",
+    "road_kmh": 4,
+    "offroad_kmh": 3
+  },
+  "hp": 100,
+  "crew": 2,
+  "size_m": [
+    0.6,
+    1.8,
+    0.4
+  ],
+  "model": "soldier",
+  "mounts": [
+    {
+      "kind": "personal",
+      "weapon": "ak_12",
+      "ammo_load": {
+        "7n10": 240
+      }
+    },
+    {
+      "kind": "secondary",
+      "weapon": "kornet",
+      "ammo_load": {
+        "9m133": 4
+      },
+      "tracer_every": 1,
+      "tracer_colour": "white"
+    }
+  ],
+  "sensors": [
+    "eyes",
+    "optics",
+    "thermal"
+  ],
+  "in_service": [
+    1998,
+    null
+  ],
+  "sources": [
+    "https://en.wikipedia.org/wiki/9M133_Kornet",
+    "two-man team drawn as one soldier; 1PN79 thermal sight; four missiles carried",
+    "slow on foot: the launcher and missiles weigh about 60 kg"
+  ]
+}

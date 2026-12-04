@@ -1,0 +1,19 @@
+{
+  "id": "tow_launcher",
+  "name": "M2 Bradley twin TOW launcher",
+  "class": "atgm",
+  "ammo": [
+    "tow_2b"
+  ],
+  "rof_rpm": 3,
+  "burst": 1,
+  "cyclic_rpm": 60,
+  "magazine": 2,
+  "reload_s": 60,
+  "dispersion_mrad": 0.3,
+  "max_range_m": 3750,
+  "sources": [
+    "https://en.wikipedia.org/wiki/M2_Bradley",
+    "two missiles ready in the launcher; reloading through the roof hatch takes about a minute"
+  ]
+}

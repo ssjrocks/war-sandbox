@@ -1,0 +1,22 @@
+{
+  "id": "9m133",
+  "name": "9M133 Kornet (tandem HEAT)",
+  "kind": "heat",
+  "calibre_mm": 152,
+  "muzzle_velocity_mps": 250,
+  "drag": {
+    "model": "constant",
+    "k": 0.0
+  },
+  "damage": 800,
+  "penetration_mm": 1100,
+  "guided": {
+    "speed_mps": 250,
+    "turn_g": 6
+  },
+  "sources": [
+    "https://en.wikipedia.org/wiki/9M133_Kornet",
+    "laser beam riding: the gunner keeps the target in the sight until impact",
+    "tandem warhead, about 1100-1200 mm after reactive armour; armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

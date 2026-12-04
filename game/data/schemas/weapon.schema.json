@@ -98,6 +98,11 @@
           "description": "A vehicle's 20-40 mm cannon (bursts of darts or high explosive).",
           "type": "string",
           "const": "autocannon"
+        },
+        {
+          "description": "Anti-tank guided missile launcher (vehicle or crew-served).",
+          "type": "string",
+          "const": "atgm"
         }
       ]
     }
