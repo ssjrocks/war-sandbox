@@ -49,6 +49,14 @@
     },
     "name": {
       "type": "string"
+    },
+    "roe": {
+      "description": "Each side's rules of engagement (forces can override theirs).",
+      "$ref": "#/$defs/SideRoe",
+      "default": {
+        "blue": {},
+        "red": {}
+      }
     }
   },
   "additionalProperties": false,
@@ -88,6 +96,15 @@
         "metric"
       ]
     },
+    "Fire": {
+      "type": "string",
+      "enum": [
+        "free",
+        "tight",
+        "return_fire",
+        "hold"
+      ]
+    },
     "Force": {
       "description": "A formation from the catalogue (`orbat`) or a single unit (`unit`), placed and given an order.",
       "type": "object",
@@ -116,6 +133,17 @@
         "order": {
           "$ref": "#/$defs/ForceOrder",
           "default": "hold"
+        },
+        "roe": {
+          "description": "Rules of engagement for this force's group (over its side's).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoeSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "team": {
           "description": "0 = blue, 1 = red.",
@@ -248,7 +276,8 @@
             "blue_vehicle_losses",
             "red_vehicle_losses",
             "shots",
-            "hits"
+            "hits",
+            "red_first_shot"
           ]
         },
         {
@@ -265,8 +294,60 @@
           "description": "Seconds until the battle ended.",
           "type": "string",
           "const": "duration"
+        },
+        {
+          "description": "Seconds until each side's first shot (the battle's length if it never fired).",
+          "type": "string",
+          "const": "blue_first_shot"
         }
       ]
+    },
+    "RoeSettings": {
+      "description": "Rules set at one level (side, group, unit); unset fields come from the level above.",
+      "type": "object",
+      "properties": {
+        "fire": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fire"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_range_m": {
+          "description": "Engage nothing further than this (metres).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "retreat_at": {
+          "description": "Pull back when this share of the group is out of action (0-1; 1 = never).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SideRoe": {
+      "type": "object",
+      "properties": {
+        "blue": {
+          "$ref": "#/$defs/RoeSettings",
+          "default": {}
+        },
+        "red": {
+          "$ref": "#/$defs/RoeSettings",
+          "default": {}
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

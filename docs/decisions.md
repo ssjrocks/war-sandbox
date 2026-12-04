@@ -2,6 +2,26 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 6, rules of engagement
+
+Code: `native/warsim/src/sim/roe.rs`; game panel in `sandbox_ui.gd`.
+- **Modes**: free (any spotted enemy), tight (only enemies made out as hostile: within half the observer's sensor
+  reach, three times that for vehicles, or caught shooting at us), return fire (only groups that shot at this group in
+  the last minute), hold (never). Plus `max_range_m` and `retreat_at` (casualty share at which the group pulls back
+  350 m in good order, still returning fire, unlike a rout).
+- **Inheritance field by field**: side → group → unit; a unit can tighten its range and keep its group's mode.
+- **Self-defence**: a range limit never stops shooting back at a group that's shooting at us (except under hold). The
+  first version without it turned an ambush into a massacre of the ambushers: spotted at 600 m, they held fire while
+  being shot to pieces.
+- **Who fired**: projectiles carry their shooter; near misses and hits record the shooter's group in the target
+  group's `fired_on_by`.
+- **Scenarios**: `"roe": {"blue": {...}, "red": {...}}` and per-force `"roe"`. The runner reports each side's first
+  shot (`blue_first_shot`, `red_first_shot`).
+- **Effect** (`defence_free_fire` vs `defence_hold_fire`, same forces): firing at will the US platoon opens up at
+  ~72 s (machine guns at ~1 km); holding fire to 200 m it stays unseen until the Russians stumble on it (~161 s) and
+  loses fewer men (4.7 vs 6.8), winning outright in 20 % of runs instead of none.
+- **Game**: the panel shows the rules of the selected units and changes them (unit level).
+
 ## 2026-12-04: Phase 2 step 5c, infantry anti-tank weapons and target lead
 
 - **Weapons**: AT4 (84 mm HEAT, 420 mm, 285 m/s, one per fire team: 6 per US platoon, one round each) and RPG-7V2 with

@@ -7,7 +7,7 @@
 //! degrees (0 north, 90 east).
 
 use crate::Heightfield;
-use crate::sim::{Order, Sim};
+use crate::sim::{Order, RoeSettings, Sim};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -27,6 +27,9 @@ pub struct Scenario {
     /// Daylight (night shortens what eyes and day optics see; thermal sights don't care).
     #[serde(default)]
     pub light: Light,
+    /// Each side's rules of engagement (forces can override theirs).
+    #[serde(default)]
+    pub roe: SideRoe,
     pub forces: Vec<Force>,
     /// Ranges the runner's statistics must fall in (for regression scenarios).
     #[serde(default)]
@@ -41,6 +44,15 @@ pub enum MapRef {
     Real { name: String },
     /// Level ground, `size_m` square (tests and regression scenarios).
     Flat { size_m: f32 },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SideRoe {
+    #[serde(default)]
+    pub blue: RoeSettings,
+    #[serde(default)]
+    pub red: RoeSettings,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -78,6 +90,9 @@ pub struct Force {
     pub facing_deg: f32,
     #[serde(default)]
     pub order: ForceOrder,
+    /// Rules of engagement for this force's group (over its side's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roe: Option<RoeSettings>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -120,10 +135,13 @@ pub enum Metric {
     Duration,
     Shots,
     Hits,
+    /// Seconds until each side's first shot (the battle's length if it never fired).
+    BlueFirstShot,
+    RedFirstShot,
 }
 
 impl Metric {
-    pub const ALL: [Metric; 10] = [
+    pub const ALL: [Metric; 12] = [
         Metric::BlueWinShare,
         Metric::RedWinShare,
         Metric::DrawShare,
@@ -134,6 +152,8 @@ impl Metric {
         Metric::Duration,
         Metric::Shots,
         Metric::Hits,
+        Metric::BlueFirstShot,
+        Metric::RedFirstShot,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -148,6 +168,8 @@ impl Metric {
             Metric::Duration => "duration",
             Metric::Shots => "shots",
             Metric::Hits => "hits",
+            Metric::BlueFirstShot => "blue_first_shot",
+            Metric::RedFirstShot => "red_first_shot",
         }
     }
 }
@@ -191,6 +213,8 @@ impl Scenario {
     /// Spawns the forces into `sim` and gives their orders; returns every unit spawned.
     pub fn apply(&self, sim: &mut Sim) -> Result<Vec<u32>, String> {
         sim.set_light(self.light.level());
+        sim.set_team_roe(0, self.roe.blue);
+        sim.set_team_roe(1, self.roe.red);
         let mut all = Vec::new();
         for (i, f) in self.forces.iter().enumerate() {
             let heading = -f.facing_deg.to_radians();
@@ -209,6 +233,9 @@ impl Scenario {
             };
             for &id in &ids {
                 sim.order(id, order);
+            }
+            if let (Some(roe), Some(&first)) = (f.roe, ids.first()) {
+                sim.set_group_roe(sim.units()[first as usize].group, roe);
             }
             all.extend(ids);
         }

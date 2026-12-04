@@ -202,7 +202,14 @@ mod tests {
         let v = s.ammo_types()[a as usize].muzzle_velocity;
         let d = [-from[0], h - from[1], -from[2]];
         let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        s.spawn_projectile(from, [d[0] / l * v, d[1] / l * v, d[2] / l * v], 0, a, 0);
+        s.spawn_projectile(
+            from,
+            [d[0] / l * v, d[1] / l * v, d[2] / l * v],
+            0,
+            a,
+            0,
+            u32::MAX,
+        );
         for _ in 0..40 {
             s.step();
             for e in s.take_events() {

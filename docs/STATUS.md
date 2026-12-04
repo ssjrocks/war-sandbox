@@ -12,8 +12,8 @@ Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisi
 | 3. Infantry: groups, suppression, morale, wounds, stances, cover | Done (`native/warsim/src/sim/infantry.rs`); released in v0.1.1 |
 | 4. Sensors: detection, contact sharing, smoke, night/thermal, fog-of-war view | Done (`native/warsim/src/sim/sensors.rs`); fog of war on V |
 | 5. Armour zones (KE/CE), components and crew, kill states, HE blast and fragments | Done (`sim/armour.rs`, `sim/damage.rs`), with AT4 / RPG-7 and target lead |
-| 6. ROE with inheritance (team, group, unit) and its panel | Next |
-| 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | |
+| 6. ROE with inheritance (team, group, unit) and its panel | Done (`sim/roe.rs`, panel bottom-left for a selection) |
+| 7. Group AI: formations, bounding overwatch, assault, defend, withdraw | Next |
 | 8. Release v0.2.0 (v0.1.x releases along the way) | |
 
 ## Phase 1: done (v0.1.0, first fight)

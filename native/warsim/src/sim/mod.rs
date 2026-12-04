@@ -27,10 +27,12 @@ const TARGET_CANDIDATES: usize = 4;
 mod armour;
 pub mod damage;
 mod infantry;
+mod roe;
 mod sensors;
 pub use armour::Zone;
 use infantry::{CROUCH, PRONE, near_miss};
 pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
+pub use roe::{Fire, Roe, RoeSettings};
 pub use sensors::{Contact, SensorConfig, Smoke};
 
 #[derive(Clone, Debug)]
@@ -91,6 +93,8 @@ pub struct Stats {
     pub detections: u64,
     /// Smoke salvos fired.
     pub smoke_salvos: u64,
+    /// Groups that pulled back at their rules' casualty limit.
+    pub retreats: u64,
     /// High-explosive bursts, and soldiers hit by their fragments.
     pub explosions: u64,
     pub fragment_hits: u64,
@@ -232,6 +236,8 @@ pub struct Unit {
     smoke_ready: f64,
     /// Crew and components (vehicles).
     pub vehicle: damage::VehicleState,
+    /// This unit's own rules of engagement (over its group's and side's).
+    pub roe: RoeSettings,
     down_for: f32,
     /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
     goal: Option<[f32; 2]>,
@@ -363,7 +369,10 @@ pub struct Sim {
     p_ammo: Vec<u16>,
     /// 0 = not a tracer, else the tracer's colour code (see MountType::tracer_colour).
     p_tracer: Vec<u8>,
+    /// Unit that fired each projectile (u32::MAX: none).
+    p_shooter: Vec<u32>,
     air: Air,
+    team_roe: [Roe; 2],
     groups: Vec<Group>,
     /// Per team, the game time each unit was last spotted by that team.
     spotted: [Vec<f64>; 2],
@@ -409,7 +418,9 @@ impl Sim {
             p_team: Vec::new(),
             p_ammo: Vec::new(),
             p_tracer: Vec::new(),
+            p_shooter: Vec::new(),
             air,
+            team_roe: [Roe::default(); 2],
             groups: Vec::new(),
             spotted: [Vec::new(), Vec::new()],
             smokes: Vec::new(),
@@ -693,6 +704,7 @@ impl Sim {
             smoke_left: t.smoke_salvos,
             smoke_ready: 0.0,
             vehicle: damage::VehicleState::new(),
+            roe: RoeSettings::default(),
             down_for: 0.0,
             goal: None,
             goal_in: 0.0,
@@ -916,7 +928,7 @@ impl Sim {
                         continue;
                     }
                     let d2 = (other.pos[0] - me[0]).powi(2) + (other.pos[2] - me[2]).powi(2);
-                    if d2 > range * range {
+                    if d2 > range * range || !self.may_engage(i, c.unit as usize, d2.sqrt()) {
                         continue;
                     }
                     // Armour that can kill it comes first.
@@ -1274,7 +1286,7 @@ impl Sim {
         } else {
             0
         };
-        self.spawn_projectile(pos, vel, team, ammo_i as u16, tracer);
+        self.spawn_projectile(pos, vel, team, ammo_i as u16, tracer, shooter as u32);
         if !vehicle {
             self.units[shooter].heading = (-dx).atan2(-dz); // soldiers face what they shoot at
         }
@@ -1299,6 +1311,7 @@ impl Sim {
         team: u8,
         ammo: u16,
         tracer: u8,
+        shooter: u32,
     ) {
         self.p_pos.push(pos);
         self.p_vel.push(vel);
@@ -1307,6 +1320,7 @@ impl Sim {
         self.p_team.push(team);
         self.p_ammo.push(ammo);
         self.p_tracer.push(tracer);
+        self.p_shooter.push(shooter);
     }
 
     fn update_projectiles(&mut self) {
@@ -1329,10 +1343,12 @@ impl Sim {
                 let hit = self.find_hit(p, np, self.p_team[j], calibre, &mut near);
                 // Rounds passing close suppress, up to where the round hits something.
                 let stop = hit.map_or(f32::MAX, |h| h.3);
+                let shooter = self.p_shooter[j];
                 for &(u, amount, t) in &near {
                     if t < stop {
                         let s = &mut self.units[u as usize].suppression;
                         *s = (*s + amount).min(1.5);
+                        self.fired_on(u as usize, shooter);
                     }
                 }
                 self.near = near;
@@ -1374,6 +1390,7 @@ impl Sim {
                 self.p_team.swap_remove(j);
                 self.p_ammo.swap_remove(j);
                 self.p_tracer.swap_remove(j);
+                self.p_shooter.swap_remove(j);
             } else {
                 self.p_pos[j] = p;
                 self.p_vel[j] = v;
@@ -1444,6 +1461,7 @@ impl Sim {
 
     fn apply_hit(&mut self, u: usize, projectile: usize, at: [f32; 3], face: Face, vel: [f32; 3]) {
         self.stats.hits += 1;
+        self.fired_on(u, self.p_shooter[projectile]);
         let ammo_i = self.p_ammo[projectile] as usize;
         let ammo = self.ammo[ammo_i].clone();
         let ty = &self.types[self.units[u].ty];
@@ -1619,7 +1637,7 @@ mod tests {
         let mut s = flat_sim(Catalogue::builtin_test());
         s.ammo[0].drag = DragModel::Constant { k: 0.0 };
         s.cfg.projectile_substeps = 8;
-        s.spawn_projectile([-900.0, 100.0, 0.0], [800.0, 0.0, 0.0], 0, 0, 0);
+        s.spawn_projectile([-900.0, 100.0, 0.0], [800.0, 0.0, 0.0], 0, 0, 0, u32::MAX);
         for _ in 0..10 {
             s.step(); // 0.5 s
         }
@@ -1636,7 +1654,7 @@ mod tests {
     #[test]
     fn drag_slows_bullets() {
         let mut s = flat_sim(Catalogue::builtin_test());
-        s.spawn_projectile([-900.0, 100.0, 0.0], [900.0, 0.0, 0.0], 0, 0, 0);
+        s.spawn_projectile([-900.0, 100.0, 0.0], [900.0, 0.0, 0.0], 0, 0, 0, u32::MAX);
         for _ in 0..10 {
             s.step();
         }

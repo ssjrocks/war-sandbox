@@ -22,6 +22,8 @@ struct RunResult {
     vehicle_losses: [u32; 2],
     shots: u64,
     hits: u64,
+    /// Seconds to each side's first shot (None: never fired).
+    first_shot: [Option<f32>; 2],
 }
 
 fn run(
@@ -33,13 +35,19 @@ fn run(
     let mut sim = Sim::new(SimConfig::default(), terrain.clone(), cat.clone(), seed);
     s.apply(&mut sim)?;
     let start = [sim.alive_count(0), sim.alive_count(1)];
+    let mut first_shot = [None, None];
     // A side is beaten when it has no one left fighting (everyone out of action or running).
     while (sim.time() as f32) < s.duration_s
         && sim.fighting_count(0) > 0
         && sim.fighting_count(1) > 0
     {
         sim.step();
-        sim.take_events(); // nobody draws them; don't let them pile up
+        for e in sim.take_events() {
+            if let warsim::Event::Shot { unit, .. } = e {
+                let team = sim.units()[unit as usize].team.min(1) as usize;
+                first_shot[team].get_or_insert(sim.time() as f32);
+            }
+        }
     }
     let alive = [sim.alive_count(0), sim.alive_count(1)];
     let fighting = [sim.fighting_count(0), sim.fighting_count(1)];
@@ -62,6 +70,7 @@ fn run(
         vehicle_losses,
         shots: st.shots,
         hits: st.hits,
+        first_shot,
     })
 }
 
@@ -79,6 +88,8 @@ fn metric(runs: &[RunResult], m: Metric) -> f32 {
         Metric::Duration => mean(&|r| r.duration),
         Metric::Shots => mean(&|r| r.shots as f32),
         Metric::Hits => mean(&|r| r.hits as f32),
+        Metric::BlueFirstShot => mean(&|r| r.first_shot[0].unwrap_or(r.duration)),
+        Metric::RedFirstShot => mean(&|r| r.first_shot[1].unwrap_or(r.duration)),
     }
 }
 
@@ -240,10 +251,12 @@ fn main() {
             m(Metric::RedVehicleLosses)
         );
         println!(
-            "  duration {:.0} s ({d0:.0}-{d1:.0})  shots {:.0}  hits {:.0}",
+            "  duration {:.0} s ({d0:.0}-{d1:.0})  shots {:.0}  hits {:.0}  first shot blue {:.0} s red {:.0} s",
             m(Metric::Duration),
             m(Metric::Shots),
-            m(Metric::Hits)
+            m(Metric::Hits),
+            m(Metric::BlueFirstShot),
+            m(Metric::RedFirstShot)
         );
         let mut checks = Vec::new();
         for e in &s.expect {

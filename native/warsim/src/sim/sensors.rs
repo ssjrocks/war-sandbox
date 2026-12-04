@@ -149,7 +149,7 @@ impl Sim {
 
     /// Best sensor reach of unit `i` in the current light, metres; through smoke (`sight` < 1)
     /// only thermal works, at that share of its reach.
-    fn reach(&self, i: usize, sight: f32) -> f32 {
+    pub(super) fn reach(&self, i: usize, sight: f32) -> f32 {
         let c = &self.cfg.sensors;
         let light = self.cfg.light.clamp(0.0, 1.0);
         let sensors = &self.types[self.units[i].ty].sensors;
@@ -395,7 +395,14 @@ mod tests {
         let abrams = s.spawn("m1a2_sepv3", 0, 0.0, 0.0, -FRAC_PI_2).unwrap();
         quiet(&mut s, abrams);
         let dart = s.ammo_types().iter().position(|a| a.id == "3bm60").unwrap() as u16;
-        s.spawn_projectile([1000.0, 3.8, 0.0], [-1660.0, 0.0, 0.0], 1, dart, 0); // drops ~1.8 m: turret
+        s.spawn_projectile(
+            [1000.0, 3.8, 0.0],
+            [-1660.0, 0.0, 0.0],
+            1,
+            dart,
+            0,
+            u32::MAX,
+        ); // drops ~1.8 m: turret
         for _ in 0..30 {
             s.step();
         }

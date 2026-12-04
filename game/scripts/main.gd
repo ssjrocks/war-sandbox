@@ -116,6 +116,10 @@ func _ready() -> void:
 	ui.place_requested.connect(cmd.start_placing)
 	ui.speed_requested.connect(_set_speed)
 	cmd.placing_changed.connect(ui.set_hint)
+	cmd.selection_changed.connect(func(_n: int) -> void: _refresh_roe())
+	ui.roe_requested.connect(func(fire: int, max_range: float, retreat: float) -> void:
+		sim.set_roe(cmd._alive_selected(), fire, max_range, retreat)
+		_refresh_roe())
 	if not catalogue_errors.is_empty():
 		ui.set_hint("Catalogue problems: " + "; ".join(catalogue_errors))
 	_set_speed(SPEEDS.find(float(opts.get("speed", "1"))) if opts.has("speed") else 1)
@@ -187,6 +191,12 @@ func _process(delta: float) -> void:
 		["", " · view: what Blue sees", " · view: what Red sees"][views.fog_team + 1]])
 	if opts.has("bench"):
 		_bench_frame(delta)
+
+
+## Shows the selection's rules of engagement in the panel (hidden with no selection).
+func _refresh_roe() -> void:
+	var ids: PackedInt32Array = cmd._alive_selected()
+	ui.show_roe(ids.size(), sim.unit_roe(ids[0]) if not ids.is_empty() else {})
 
 
 ## "Red 8" or "Red 8 (5 running)".

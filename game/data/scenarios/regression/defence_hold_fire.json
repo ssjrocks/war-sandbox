@@ -1,0 +1,53 @@
+{
+  "id": "defence_hold_fire",
+  "name": "Defence, hold fire to 200 m",
+  "description": "The same advance, but the Americans lie still and hold fire until the Russians are within 200 m (weapons tight). Compare with defence_free_fire: same forces, only the rules of engagement differ.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -400,
+        0
+      ],
+      "facing_deg": 90,
+      "roe": {
+        "fire": "tight",
+        "max_range_m": 200
+      }
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        800,
+        0
+      ],
+      "facing_deg": 270,
+      "order": "advance"
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_first_shot",
+      "min": 120
+    },
+    {
+      "metric": "red_losses",
+      "min": 15
+    },
+    {
+      "metric": "blue_losses",
+      "max": 12
+    }
+  ]
+}
