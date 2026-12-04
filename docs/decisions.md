@@ -2,7 +2,41 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
-## 2026-12-05: Phase 4 step 2c, roads, water, bridges, barriers and power lines on the map
+## 2026-12-04: Phase 4 step 4, far terrain round the map
+
+Code: `tools/mapforge/far_terrain.py`, `game/scripts/world/far_terrain.gd`.
+- **What**: the country round the map, 23 × 23 km, so the world doesn't stop at the playable edge. It comes from
+  the Copernicus DEM tile already cached for the map (no new download), reprojected to the map's grid and
+  averaged to 64 m cells. The DEM is a surface model, so woods and villages are part of it; at a distance that
+  reads as their bulk. Past its rim a skirt falls 120 m over 8 km into the haze.
+- **Colours** (`far_cover.u8`) come from the DEM alone:
+  - Water is where the DEM is dead flat (Copernicus levels its lakes).
+  - Woods are where the surface is rough and stands over its morphological opening (what's left when blocks
+    narrower than about 1 km are taken off).
+  - Against the map's own WorldCover window, woods score 0.71 precision and 0.62 recall. Water's 0.41
+    precision is lake-edge wetland, which looks right from afar.
+  - Colours fade into one haze colour over the last 2.5 km. The sky below the horizon is tinted to match, so the
+    land has no hard rim.
+- **The seam**: Terrain3D, with nothing drawn outside its regions (`world_background` NONE), leaves out a strip
+  along the edge of its data. Far from the camera that strip is one LOD cell wide (up to about 128 m), as holes
+  and as cliffs dropping to height 0 where its interpolation reads past the data. The first far mesh showed those
+  cliffs as a grey wall round the map.
+  - The far grid is now lined up with the map's edges, with a hole one cell wider than the map.
+  - A **collar** (`far_collar.f32`, 16 m grid) fills the band from the map's edge 256 m inwards. Each point is the
+    lowest map ground within 16 m, less 0.3 m, so no part of it can stand over the map's ground (checked in the
+    tests at every corner and triangle centre). It is coloured from the map's land cover.
+  - Fans join the collar's edge points to the far grid's ring, so the mesh has no cracks. The test checks that
+    every edge is shared by two triangles, except on the outer rim and the collar's inner rim.
+  - The skirt is a surface of its own. Godot smooths normals across every point at one place within a surface,
+    so it picked up the far grid's bumps as streaks.
+- **Cost**: about 200,000 points and 280,000 triangles in two draws, built in GDScript in about 300 ms at load. GPU time per
+  frame (RTX 5080, Xvfb) is the same within noise (high view 0.93 ms against 0.94 ms with `--no-far`; overview
+  1.03 ms against 1.08 ms), as it replaces Terrain3D's flat background. `--no-far` leaves it out.
+- **Not done**: the optional 3D Tiles globe. Streaming photogrammetry needs an access token in every copy of the
+  game, and the far terrain already fills the view. Land cover from WorldCover for the far ring would beat the
+  DEM-only colours, but needs a wider download than the map's window.
+
+## 2026-12-04: Phase 4 step 2c, roads, water, bridges, barriers and power lines on the map
 
 Code: `game/scripts/world/map_dressing.gd`; water levels in `tools/mapforge/ground.py`.
 - **Roads**: OSM roads for vehicles and tracks (467 on suwalki_4km) as strips 2 to 14 m wide (OSM width), every
@@ -40,7 +74,7 @@ Code: `game/scripts/world/map_dressing.gd`; water levels in `tools/mapforge/grou
 - **Not yet**: no road junctions or kerbs (strips just overlap), no water animation or shore foam, and power lines
   and walls don't block anything in the simulation.
 
-## 2026-12-05: Phase 4 step 3b, moving round buildings, woods and water
+## 2026-12-04: Phase 4 step 3b, moving round buildings, woods and water
 
 Code: `native/warsim/src/nav.rs` (nav grid, A*), `sim/paths.rs` (units), `move_formation` / `plan_way` in
 `sim/orders.rs` (groups); the going layer in `tools/mapforge/ground.py`.
@@ -91,7 +125,7 @@ Code: `native/warsim/src/nav.rs` (nav grid, A*), `sim/paths.rs` (units), `move_f
 - **Not yet**: units don't go into buildings, there's no road graph for long marches beyond what A* gives, and the
   in-game editor can't set `roads` on a drawn route.
 
-## 2026-12-05: Phase 4 step 3a, woods and buildings in the simulation
+## 2026-12-04: Phase 4 step 3a, woods and buildings in the simulation
 
 Code: `Heightfield::set_obstacles` / `obstacle_at` / `see_through` in `native/warsim/src/heightfield.rs`; obstacles in
 `tools/mapforge/ground.py`; spotting in `sim/sensors.rs`; rounds in `update_projectiles`.

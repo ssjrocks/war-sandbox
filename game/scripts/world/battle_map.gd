@@ -12,6 +12,7 @@ var meta: Dictionary
 var heights: PackedFloat32Array
 var terrain: Terrain3D
 var dressing: MapDressing
+var far: FarTerrain
 
 
 ## {"meta": Dictionary, "heights": PackedFloat32Array}, or {} if the map is missing or incomplete.
@@ -63,6 +64,11 @@ func build(map_name: String, data: Dictionary) -> void:
 	mat.set_shader_param("auto_height_reduction", 0.05)
 	mat.set_shader_param("auto_base_texture", 1)
 	mat.set_shader_param("auto_overlay_texture", 0)
+	# The country beyond the map (mapforge's far.f32); with it, Terrain3D draws nothing outside its regions.
+	far = FarTerrain.new()
+	add_child(far)
+	if not "--no-far" in OS.get_cmdline_user_args() and far.build(MAPS + map_name, meta):
+		mat.world_background = Terrain3DMaterial.WorldBackground.NONE
 	dressing = MapDressing.new()
 	add_child(dressing)
 	if not "--no-dressing" in OS.get_cmdline_user_args():

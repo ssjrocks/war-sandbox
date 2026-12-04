@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_update_signature()
 	_test_expected_sha256()
 	_test_map_dressing()
+	_test_far_terrain()
 	print("TESTS OK %d" % _count if _failures == 0 else "TESTS FAILED %d of %d" % [_failures, _count])
 	quit(0 if _failures == 0 else 1)
 
@@ -187,3 +188,61 @@ func _test_map_dressing() -> void:
 		floating += int(float(wa["level"]) > shore + 0.5)  # 0.25 m, plus nearest vs bilinear ground
 	_check(floating == 0, "water levels sit at their shores (%d too high)" % floating)
 	d.free()
+
+
+func _test_far_terrain() -> void:
+	var data := BattleMap.load_data("suwalki_4km")
+	if data.is_empty():
+		_check(false, "map suwalki_4km loads")
+		return
+	var meta: Dictionary = data["meta"]
+	var heights: PackedFloat32Array = data["heights"]
+	var f := FarTerrain.new()
+	_check(f.build(BattleMap.MAPS + "suwalki_4km", meta), "far terrain builds")
+	var n := int(meta["far"]["width"])
+	_check(f.cells_drawn > 0 and f.collar_width > 0, "far grid and collar drawn (%d cells)" % f.cells_drawn)
+	_check(f.mesh.get_surface_count() == 2, "the skirt in a surface of its own")
+	var arrays := f.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	# Nothing of it stands over the map: every point of it on the map (corners and the middle of each
+	# triangle) is under the map's own ground.
+	var size := float(meta["size_m"])
+	var x0 := float(meta["origin_x"])
+	var z0 := float(meta["origin_z"])
+	var x1 := x0 + size - float(meta["cell_m"])
+	var z1 := z0 + size - float(meta["cell_m"])
+	var above := 0
+	var on_map := 0
+	var down := 0
+	for t in range(0, idx.size(), 3):
+		var a := verts[idx[t]]
+		var b := verts[idx[t + 1]]
+		var c := verts[idx[t + 2]]
+		down += int((b - a).cross(c - a).y > 0.0)
+		for p in [a, b, c, (a + b + c) / 3.0, (a + b) / 2.0]:
+			var v: Vector3 = p
+			if v.x >= x0 and v.x <= x1 and v.z >= z0 and v.z <= z1:
+				on_map += 1
+				above += int(v.y > FarTerrain._ground(meta, heights, v.x, v.z) - 0.05)
+	_check(on_map > 0 and above == 0, "under the map's ground where they overlap (%d of %d above)" % [above, on_map])
+	_check(down == 0, "every triangle faces up (%d don't)" % down)
+	# No cracks: an edge used by one triangle only lies on the far grid's rim (the skirt is a surface
+	# of its own) or the collar's inner rim; everywhere else two triangles share it.
+	var uses := {}
+	for t in range(0, idx.size(), 3):
+		for e in 3:
+			var p0 := idx[t + e]
+			var p1 := idx[t + (e + 1) % 3]
+			var key := mini(p0, p1) * 4194304 + maxi(p0, p1)
+			uses[key] = int(uses.get(key, 0)) + 1
+	var once := 0
+	var more := 0
+	for k in uses:
+		once += int(uses[k] == 1)
+		more += int(uses[k] > 2)
+	var cw := f.collar_width
+	var band := roundi(float(meta["far"]["collar"]["band_m"]) / float(meta["far"]["collar"]["cell_m"]))
+	var rims := 4 * (n - 1) + 4 * (cw - 1 - 2 * band)
+	_check(once == rims and more == 0, "watertight: %d open edges (rims %d), %d shared by 3+" % [once, rims, more])
+	f.free()

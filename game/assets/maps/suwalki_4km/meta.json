@@ -138,5 +138,47 @@
       "water": 0.0359,
       "wetland": 0.0141
     }
+  },
+  "far": {
+    "file": "far.f32",
+    "size_m": 23040.0,
+    "cell_m": 64.0,
+    "width": 360,
+    "depth": 360,
+    "origin_x": -11520.0,
+    "origin_z": -11520.0,
+    "height_min": 119.6,
+    "height_max": 185.7,
+    "note": "surface model (forest and buildings included), averaged; for the view beyond the map only",
+    "cover": {
+      "file": "far_cover.u8",
+      "classes": {
+        "0": "open",
+        "1": "woods",
+        "2": "water"
+      },
+      "note": "from the DEM alone: roughness and height over the surroundings; water dead flat",
+      "score_on_map": {
+        "woods": {
+          "precision": 0.71,
+          "recall": 0.62
+        },
+        "water": {
+          "precision": 0.41,
+          "recall": 0.68
+        }
+      }
+    },
+    "collar": {
+      "file": "far_collar.f32",
+      "cell_m": 16.0,
+      "width": 257,
+      "depth": 257,
+      "origin_x": -2048.0,
+      "origin_z": -2048.0,
+      "band_m": 256.0,
+      "drop_m": 0.3,
+      "note": "the map's lowest ground within one cell, less drop_m: drawn under the map's edge"
+    }
   }
 }

@@ -19,6 +19,7 @@ extends Node3D
 ##   --ui-test            drive the controls with input events and check the results (tests/ui_test.gd)
 ##   --scenario=PATH      start from a scenario file (a real map) instead of the demo
 ##   --no-dressing        leave the map's trees and buildings out (to compare frame times)
+##   --no-far             leave out the land beyond the map (to compare)
 
 const DEFAULT_MAP := "suwalki_4km"
 const SPEEDS := [0.1, 0.25, 1.0, 2.0, 4.0]  ## 0 = slow motion; keys 1-4 are the rest
@@ -420,7 +421,11 @@ func _tracer_multimesh() -> MultiMesh:
 
 func _build_environment() -> void:
 	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	# Below the horizon: the far terrain's hazy farmland rather than grey, where the land runs out.
+	sky_mat.ground_horizon_color = Color(0.4, 0.44, 0.37)
+	sky_mat.ground_bottom_color = Color(0.25, 0.28, 0.2)
+	sky.sky_material = sky_mat
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
