@@ -2,6 +2,26 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-03: Phase 2 step 1, ballistics
+
+- **Drag model.** Small-arms rounds use the standard G7 drag function with their published ballistic
+  coefficient (`"drag": {"model": "g7", "bc": 0.149}`; G1 also supported). Deceleration is
+  (π/8)·ρ·Cd(M)·v²/BC with BC in kg/m², ρ from the map's mean altitude. The G1/G7 tables (US Army BRL data)
+  are transcribed from py-ballisticcalc's `drag_tables.py`. APFSDS darts have no published G-model BC and
+  keep a constant (`{"model": "constant", "k": 4e-5}`): about 4% speed lost per km.
+- **BCs used** (sources in each ammo file): M855A1 0.149, 7N10 0.168 (BRL figure for the ballistically
+  identical 7N6), M80 0.200, 7N13 0.187 (the LPS steel-core figure; no 7N13-specific value found).
+  Resulting speeds look right against published data within ~5%: M855A1 804 m/s at 100 m and 451 m/s
+  at 500 m, M80 510 m/s at 500 m and 301 m/s at 1000 m (`cargo run -p warsim --example trajectories`).
+- **Fire control** reads an aim table per round (time of flight, drop and speed every 10 m), flown with
+  the same integrator and step as the projectiles, so a perfect shooter hits at any range and up slopes
+  (test `perfect_shooters_hit_at_range`). The old ½gt² drop was wrong with drag: drag also slows the fall,
+  so a point-mass bullet drops ~18% less than ½gt² at 500 m.
+- **Tracers.** Only tracer rounds are drawn in flight, as a real observer sees them. Mounts set the mix
+  (`tracer_every`: 5 for machine-gun belts, 1 for APFSDS-T) and colour (`tracer_colour`: NATO red,
+  Russian green). The streak shader keeps them at least 2 px wide; brighter values washed out to white
+  under the AgX tonemapper, so they are drawn at plain brightness.
+
 ## 2026-12-03: Phase 1, first fight (v0.1.0)
 
 **Combat model choices** (all in `SimConfig` or the catalogue, so they can be tuned):

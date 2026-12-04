@@ -612,18 +612,27 @@ impl WarSim {
         PackedFloat32Array::from(buf.as_slice())
     }
 
-    /// MultiMesh buffer (transform only, 12 floats each) for projectiles, stretched along their
-    /// velocity like tracers.
+    /// MultiMesh buffer (transform + colour, 16 floats each) for the tracer rounds in flight
+    /// (other rounds can't be seen), each stretched `length_m` along its velocity and coloured
+    /// by its tracer (red, green or white). Instance count = size / 16.
     #[func]
     fn projectile_multimesh_buffer(&self, length_m: f32) -> PackedFloat32Array {
+        const COLOURS: [[f32; 4]; 4] = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.32, 0.12, 1.0],
+            [0.35, 1.0, 0.3, 1.0],
+            [1.0, 0.95, 0.85, 1.0],
+        ];
         let Some(sim) = self.sim.as_ref() else {
             return PackedFloat32Array::new();
         };
-        let mut buf = Vec::with_capacity(sim.projectile_positions().len() * 12);
-        for (p, v) in sim
+        let mut buf = Vec::with_capacity(sim.projectile_positions().len() * 16);
+        for ((p, v), tracer) in sim
             .projectile_positions()
             .iter()
             .zip(sim.projectile_velocities())
+            .zip(sim.projectile_tracers())
+            .filter(|(_, tracer)| **tracer > 0)
         {
             let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-3);
             let f = [v[0] / speed, v[1] / speed, v[2] / speed];
@@ -649,6 +658,7 @@ impl WarSim {
                 f[2] * l,
                 p[2],
             ]);
+            buf.extend_from_slice(&COLOURS[(*tracer as usize).min(3)]);
         }
         PackedFloat32Array::from(buf.as_slice())
     }

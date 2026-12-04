@@ -27,14 +27,16 @@
       "weapon": "m256",
       "ammo_load": {
         "m829a4": 36
-      }
+      },
+      "tracer_every": 1
     },
     {
       "kind": "coax",
       "weapon": "m240b",
       "ammo_load": {
         "m80": 10000
-      }
+      },
+      "tracer_every": 5
     }
   ],
   "in_service": [

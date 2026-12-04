@@ -13,10 +13,9 @@
       "type": "number",
       "format": "float"
     },
-    "drag_k": {
-      "description": "Drag constant k in a = -k |v| v, per metre. 5.56 mm ball ≈ 0.0015; APFSDS ≈ 0.00004.",
-      "type": "number",
-      "format": "float"
+    "drag": {
+      "description": "How the round slows down in flight.",
+      "$ref": "#/$defs/Drag"
     },
     "id": {
       "type": "string"
@@ -58,7 +57,7 @@
     "kind",
     "calibre_mm",
     "muzzle_velocity_mps",
-    "drag_k",
+    "drag",
     "damage",
     "sources"
   ],
@@ -84,6 +83,68 @@
           "description": "High-explosive fragmentation.",
           "type": "string",
           "const": "he_frag"
+        }
+      ]
+    },
+    "Drag": {
+      "description": "Drag in flight: a standard drag function with the round's published ballistic coefficient\n(`bc` in lb/in², as makers and testers publish it), or a plain constant for rounds that have\nnone (APFSDS darts).",
+      "oneOf": [
+        {
+          "description": "G1 standard projectile (flat base).",
+          "type": "object",
+          "properties": {
+            "bc": {
+              "type": "number",
+              "format": "float"
+            },
+            "model": {
+              "type": "string",
+              "const": "g1"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "model",
+            "bc"
+          ]
+        },
+        {
+          "description": "G7 standard projectile (long boat-tail): the better fit for modern rifle bullets.",
+          "type": "object",
+          "properties": {
+            "bc": {
+              "type": "number",
+              "format": "float"
+            },
+            "model": {
+              "type": "string",
+              "const": "g7"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "model",
+            "bc"
+          ]
+        },
+        {
+          "description": "Deceleration k·v², k per metre (5.56 mm ball ≈ 0.0015, APFSDS ≈ 0.00004).",
+          "type": "object",
+          "properties": {
+            "k": {
+              "type": "number",
+              "format": "float"
+            },
+            "model": {
+              "type": "string",
+              "const": "constant"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "model",
+            "k"
+          ]
         }
       ]
     }

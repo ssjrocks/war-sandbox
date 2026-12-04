@@ -4,11 +4,15 @@
   "kind": "ball",
   "calibre_mm": 5.56,
   "muzzle_velocity_mps": 910,
-  "drag_k": 0.0015,
+  "drag": {
+    "model": "g7",
+    "bc": 0.149
+  },
   "damage": 60,
   "sources": [
     "https://en.wikipedia.org/wiki/5.56%C3%9745mm_NATO",
     "https://en.wikipedia.org/wiki/M855A1_Enhanced_Performance_Round",
-    "velocity from a 14.5 in (M4A1) barrel"
+    "velocity from a 14.5 in (M4A1) barrel",
+    "G7 BC 0.149 (G1 0.291): Bryan Litz's measured averages, quoted at https://www.ar15.com/forums/AR-15/M855A1-Accuracy-and-Velocity-updated-/16-783286/"
   ]
 }

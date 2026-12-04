@@ -27,14 +27,17 @@
       "weapon": "2a46m_5",
       "ammo_load": {
         "3bm60": 43
-      }
+      },
+      "tracer_every": 1
     },
     {
       "kind": "coax",
       "weapon": "pkp",
       "ammo_load": {
         "7n13": 2000
-      }
+      },
+      "tracer_every": 5,
+      "tracer_colour": "green"
     }
   ],
   "in_service": [

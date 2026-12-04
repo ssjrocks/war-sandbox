@@ -4,7 +4,10 @@
   "kind": "apfsds",
   "calibre_mm": 125,
   "muzzle_velocity_mps": 1660,
-  "drag_k": 4e-05,
+  "drag": {
+    "model": "constant",
+    "k": 4e-05
+  },
   "damage": 700,
   "penetration_mm": 800,
   "penetration_loss_per_km": 0.04,
