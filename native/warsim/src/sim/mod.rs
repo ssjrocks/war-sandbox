@@ -23,10 +23,10 @@ const NO_TARGET: u32 = u32::MAX;
 type Face = (u8, [f32; 3]);
 /// How many nearest enemies a mount checks line of sight to when looking for a target.
 const TARGET_CANDIDATES: usize = 4;
-/// A prone soldier: eye height, the height of what an enemy aims at, and the radius hits count in.
-const PRONE_EYE: f32 = 0.45;
-const PRONE_CENTRE: f32 = 0.25;
-const PRONE_RADIUS: f32 = 0.3;
+
+mod infantry;
+use infantry::{CROUCH, PRONE, near_miss};
+pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
 
 #[derive(Clone, Debug)]
 pub struct SimConfig {
@@ -44,6 +44,7 @@ pub struct SimConfig {
     /// How close advancing units that see nothing go to the nearest enemy (metres).
     pub standoff_vehicle: f32,
     pub standoff_foot: f32,
+    pub infantry: InfantryConfig,
 }
 
 impl Default for SimConfig {
@@ -58,6 +59,7 @@ impl Default for SimConfig {
             stay_down: 6.0,
             standoff_vehicle: 30.0,
             standoff_foot: 25.0,
+            infantry: InfantryConfig::default(),
         }
     }
 }
@@ -67,7 +69,14 @@ pub struct Stats {
     pub ticks: u64,
     pub shots: u64,
     pub hits: u64,
+    /// Units put out of action (soldiers incapacitated or killed, vehicles destroyed).
     pub kills: u64,
+    /// Soldiers killed outright (part of `kills`).
+    pub killed: u64,
+    /// Light wounds (soldiers still fighting).
+    pub wounded: u64,
+    /// Soldiers who moved to better cover.
+    pub cover_moves: u64,
     pub penetrations: u64,
     pub non_penetrations: u64,
     pub ground_impacts: u64,
@@ -93,6 +102,7 @@ pub struct WeaponType {
 pub struct AmmoType {
     pub id: String,
     pub kind: AmmoKind,
+    pub calibre_mm: f32,
     pub muzzle_velocity: f32,
     pub drag: DragModel,
     /// Time of flight and drop by range, flown with the simulation's own integrator.
@@ -165,10 +175,19 @@ pub struct Unit {
     pub pos: [f32; 3],
     pub heading: f32,
     pub hp: f32,
+    /// In action: not incapacitated, killed or destroyed.
     pub alive: bool,
     pub moving: bool,
-    /// Soldiers go prone when they engage and stand up to move.
-    pub prone: bool,
+    /// Soldiers lie down to fight or when pinned, crouch to move under fire.
+    pub stance: Stance,
+    pub wound: Wound,
+    /// 0 = calm; at `infantry.suppressed` stays down, at `infantry.pinned` stops firing.
+    pub suppression: f32,
+    /// Index into `groups()`.
+    pub group: u32,
+    /// A better position nearby the soldier is crawling to, and when he looks again.
+    cover_goal: Option<[f32; 2]>,
+    cover_in: f32,
     down_for: f32,
     /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
     goal: Option<[f32; 2]>,
@@ -300,6 +319,9 @@ pub struct Sim {
     /// 0 = not a tracer, else the tracer's colour code (see MountType::tracer_colour).
     p_tracer: Vec<u8>,
     air: Air,
+    groups: Vec<Group>,
+    /// Near misses found this substep: (unit, suppression, position along the segment).
+    near: Vec<(u32, f32, f32)>,
     grid: Grid,
     events: Vec<Event>,
     stats: Stats,
@@ -340,6 +362,8 @@ impl Sim {
             p_ammo: Vec::new(),
             p_tracer: Vec::new(),
             air,
+            groups: Vec::new(),
+            near: Vec::new(),
             grid,
             events: Vec::new(),
             stats: Stats::default(),
@@ -396,6 +420,7 @@ impl Sim {
                 AmmoType {
                     id: a.id.clone(),
                     kind: a.kind,
+                    calibre_mm: a.calibre_mm,
                     muzzle_velocity: a.muzzle_velocity_mps,
                     drag,
                     aim: AimTable::build(a.muzzle_velocity_mps, &drag, &air, h, max_range, 10.0),
@@ -530,7 +555,8 @@ impl Sim {
         std::mem::take(&mut self.events)
     }
 
-    /// Adds a unit of catalogue type `type_id` standing on the terrain. New units hold position.
+    /// Adds a unit of catalogue type `type_id` standing on the terrain, as a group of its own.
+    /// New units hold position.
     pub fn spawn(
         &mut self,
         type_id: &str,
@@ -538,6 +564,21 @@ impl Sim {
         x: f32,
         z: f32,
         heading: f32,
+    ) -> Result<u32, String> {
+        self.type_by_id(type_id)
+            .ok_or_else(|| format!("unknown unit type '{type_id}'"))?;
+        let g = self.new_group(team, [x, z]);
+        self.spawn_into(type_id, team, x, z, heading, g)
+    }
+
+    fn spawn_into(
+        &mut self,
+        type_id: &str,
+        team: u8,
+        x: f32,
+        z: f32,
+        heading: f32,
+        group: u32,
     ) -> Result<u32, String> {
         let ty = self
             .type_by_id(type_id)
@@ -571,13 +612,21 @@ impl Sim {
             hp: t.hp,
             alive: true,
             moving: false,
-            prone: false,
+            stance: Stance::Stand,
+            wound: Wound::None,
+            suppression: 0.0,
+            group,
+            cover_goal: None,
+            cover_in: 0.0,
             down_for: 0.0,
             goal: None,
             goal_in: 0.0,
             order: Order::Hold,
             mounts,
         });
+        let g = &mut self.groups[group as usize];
+        g.members.push(i);
+        g.start_strength += 1;
         Ok(i)
     }
 
@@ -604,12 +653,17 @@ impl Sim {
         let n = list.len().max(1) as f32;
         let right = [heading.cos(), -heading.sin()]; // (x, z) of the unit's right-hand side
         let mut ids = Vec::with_capacity(list.len());
+        for ty in &list {
+            self.type_by_id(ty)
+                .ok_or_else(|| format!("ORBAT '{orbat_id}': unknown unit type '{ty}'"))?;
+        }
+        let group = self.new_group(team, [x, z]);
         for (k, ty) in list.iter().enumerate() {
             let along = -orbat.frontage_m * 0.5 + orbat.frontage_m * (k as f32 + 0.5) / n;
             let jitter = [self.rng.range(-2.0, 2.0), self.rng.range(-2.0, 2.0)];
             let px = x + right[0] * along + jitter[0];
             let pz = z + right[1] * along + jitter[1];
-            ids.push(self.spawn(ty, team, px, pz, heading)?);
+            ids.push(self.spawn_into(ty, team, px, pz, heading, group)?);
         }
         Ok(ids)
     }
@@ -628,6 +682,7 @@ impl Sim {
             } else {
                 separation * 0.5
             };
+            let group = self.new_group(team, [x, 0.0]);
             let heading = if team == 0 {
                 -std::f32::consts::FRAC_PI_2
             } else {
@@ -637,7 +692,14 @@ impl Sim {
                 let z = -front * 0.5 + front * (k as f32 + 0.5) / per_team as f32;
                 let jx = self.rng.range(-15.0, 15.0);
                 let jz = self.rng.range(-2.0, 2.0);
-                let id = self.spawn(type_ids[team as usize], team, x + jx, z + jz, heading)?;
+                let id = self.spawn_into(
+                    type_ids[team as usize],
+                    team,
+                    x + jx,
+                    z + jz,
+                    heading,
+                    group,
+                )?;
                 self.units[id as usize].order = Order::Advance;
             }
         }
@@ -647,6 +709,7 @@ impl Sim {
     pub fn order(&mut self, unit: u32, order: Order) {
         if let Some(u) = self.units.get_mut(unit as usize) {
             u.order = order;
+            u.cover_goal = None; // an order beats looking for cover
         }
     }
 
@@ -654,6 +717,7 @@ impl Sim {
     pub fn step(&mut self) {
         self.grid.rebuild(&self.units);
         self.update_targets();
+        self.update_infantry();
         self.move_units();
         self.fire_mounts();
         self.update_projectiles();
@@ -688,10 +752,10 @@ impl Sim {
 
     fn eye(&self, i: usize) -> [f32; 3] {
         let u = &self.units[i];
-        let h = if u.prone {
-            PRONE_EYE
-        } else {
-            self.types[u.ty].eye_height
+        let h = match u.stance {
+            Stance::Prone => PRONE.eye,
+            Stance::Crouch => CROUCH.eye,
+            Stance::Stand => self.types[u.ty].eye_height,
         };
         [u.pos[0], u.pos[1] + h, u.pos[2]]
     }
@@ -699,10 +763,10 @@ impl Sim {
     /// The point enemies aim at.
     fn centre(&self, i: usize) -> [f32; 3] {
         let u = &self.units[i];
-        let h = if u.prone {
-            PRONE_CENTRE
-        } else {
-            self.types[u.ty].size[1] * 0.55
+        let h = match u.stance {
+            Stance::Prone => PRONE.centre,
+            Stance::Crouch => CROUCH.centre,
+            Stance::Stand => self.types[u.ty].size[1] * 0.55,
         };
         [u.pos[0], u.pos[1] + h, u.pos[2]]
     }
@@ -710,7 +774,7 @@ impl Sim {
     fn update_targets(&mut self) {
         let dt = self.cfg.tick;
         for i in 0..self.units.len() {
-            if !self.units[i].alive {
+            if !self.units[i].alive || self.broken(self.units[i].group) {
                 continue;
             }
             let (me, my_team, ty) = (self.units[i].pos, self.units[i].team, self.units[i].ty);
@@ -773,57 +837,111 @@ impl Sim {
 
     fn move_units(&mut self) {
         let dt = self.cfg.tick;
+        let inf = self.cfg.infantry.clone();
         for i in 0..self.units.len() {
             if !self.units[i].alive {
                 continue;
             }
             let ty = &self.types[self.units[i].ty];
+            let soldier = !ty.vehicle;
             let engaged = self.engaged(i);
-            if !ty.vehicle {
+            let state = self
+                .groups
+                .get(self.units[i].group as usize)
+                .map_or(Morale::Steady, |g| g.state);
+            let rally = self
+                .groups
+                .get(self.units[i].group as usize)
+                .map(|g| g.rally);
+            let s = self.units[i].suppression;
+            let suppressed = soldier && s >= inf.suppressed;
+            let pinned = soldier && s >= inf.pinned;
+            if soldier {
                 let u = &mut self.units[i];
-                if engaged {
-                    u.prone = true;
+                if engaged || suppressed {
                     u.down_for = self.cfg.stay_down;
                 } else {
                     u.down_for -= dt;
                 }
             }
             let u = &self.units[i];
-            let (goal, arrive) = match u.order {
-                Order::Hold => (None, 0.0),
-                Order::MoveTo { x, z } => (Some([x, z]), if ty.vehicle { 6.0 } else { 2.0 }),
-                Order::Advance if engaged || (u.prone && u.down_for > 0.0) => (None, 0.0),
-                Order::Advance => {
-                    // Close on the nearest enemy until something comes into sight.
-                    if u.goal_in <= 0.0 {
-                        let g = self.nearest_enemy(i);
-                        let u = &mut self.units[i];
-                        u.goal = g;
-                        u.goal_in = self.cfg.retarget_interval;
-                    } else {
-                        self.units[i].goal_in -= dt;
+            let mut crouch = false;
+            let mut speed = 1.0;
+            let (goal, arrive) = if state == Morale::Broken {
+                // Run for the rally point, heads down if rounds are still coming in.
+                speed = if soldier { inf.run_speed } else { 1.0 };
+                crouch = suppressed;
+                (rally, 5.0)
+            } else if soldier && u.cover_goal.is_some() && !pinned {
+                crouch = true;
+                speed = inf.crouch_speed;
+                (u.cover_goal, 0.7)
+            } else {
+                match u.order {
+                    Order::Hold => (None, 0.0),
+                    Order::MoveTo { .. } if pinned => (None, 0.0),
+                    Order::MoveTo { x, z } => {
+                        crouch = suppressed;
+                        if suppressed {
+                            speed = inf.crouch_speed;
+                        }
+                        (Some([x, z]), if ty.vehicle { 6.0 } else { 2.0 })
                     }
-                    let standoff = if ty.vehicle {
-                        self.cfg.standoff_vehicle
-                    } else {
-                        self.cfg.standoff_foot
-                    };
-                    (self.units[i].goal, standoff)
+                    Order::Advance
+                        if engaged
+                            || suppressed
+                            || state == Morale::Shaken
+                            || (u.stance == Stance::Prone && u.down_for > 0.0) =>
+                    {
+                        (None, 0.0)
+                    }
+                    Order::Advance => {
+                        // Close on the nearest enemy until something comes into sight.
+                        if u.goal_in <= 0.0 {
+                            let g = self.nearest_enemy(i);
+                            let u = &mut self.units[i];
+                            u.goal = g;
+                            u.goal_in = self.cfg.retarget_interval;
+                        } else {
+                            self.units[i].goal_in -= dt;
+                        }
+                        let standoff = if ty.vehicle {
+                            self.cfg.standoff_vehicle
+                        } else {
+                            self.cfg.standoff_foot
+                        };
+                        (self.units[i].goal, standoff)
+                    }
                 }
             };
             let u = &self.units[i];
+            let stop = |sim: &mut Sim, arrived: bool| {
+                let u = &mut sim.units[i];
+                u.moving = false;
+                if arrived {
+                    if u.cover_goal.take().is_some() {
+                        u.stance = Stance::Prone;
+                    } else if matches!(u.order, Order::MoveTo { .. }) && state != Morale::Broken {
+                        u.order = Order::Hold;
+                    }
+                }
+                if soldier && (engaged || suppressed || u.stance != Stance::Stand) {
+                    // Fighting, under fire, or already down: lie (or stay) down.
+                    u.stance = if engaged || suppressed || u.stance == Stance::Prone {
+                        Stance::Prone
+                    } else {
+                        Stance::Stand
+                    };
+                }
+            };
             let Some(goal) = goal else {
-                self.units[i].moving = false;
+                stop(self, false);
                 continue;
             };
             let (dx, dz) = (goal[0] - u.pos[0], goal[1] - u.pos[2]);
             let dist = (dx * dx + dz * dz).sqrt();
             if dist < arrive {
-                let u = &mut self.units[i];
-                u.moving = false;
-                if matches!(u.order, Order::MoveTo { .. }) {
-                    u.order = Order::Hold;
-                }
+                stop(self, true);
                 continue;
             }
             // Yaw that faces (dx, dz): forward is (-sin θ, -cos θ).
@@ -832,8 +950,11 @@ impl Sim {
             let turn = ty.turn_rate * dt;
             let heading = u.heading + diff.clamp(-turn, turn);
             let facing = if ty.vehicle { diff.abs() < 0.5 } else { true };
+            if u.wound == Wound::Light {
+                speed *= inf.wounded_speed;
+            }
             // Slope: slower uphill.
-            let step = (ty.offroad_speed * dt).min(dist);
+            let step = (ty.offroad_speed * speed * dt).min(dist);
             let (fx, fz) = (dx / dist, dz / dist);
             let ahead = self
                 .terrain
@@ -848,8 +969,12 @@ impl Sim {
             u.heading = if ty.vehicle { heading } else { want };
             u.pos = [x, y, z];
             u.moving = mv > 0.0;
-            if u.moving {
-                u.prone = false;
+            if u.moving && soldier {
+                u.stance = if crouch {
+                    Stance::Crouch
+                } else {
+                    Stance::Stand
+                };
             }
         }
     }
@@ -857,9 +982,19 @@ impl Sim {
     fn fire_mounts(&mut self) {
         let dt = self.cfg.tick;
         for i in 0..self.units.len() {
-            if !self.units[i].alive {
+            if !self.units[i].alive || self.broken(self.units[i].group) {
                 continue;
             }
+            // Pinned soldiers keep their heads down; suppressed ones fire less often.
+            let s = self.units[i].suppression;
+            let soldier = !self.types[self.units[i].ty].vehicle;
+            if soldier && s >= self.cfg.infantry.pinned {
+                for st in self.units[i].mounts.iter_mut() {
+                    st.cooldown = (st.cooldown - dt).max(0.0);
+                }
+                continue;
+            }
+            let slow = if soldier { 1.0 + s } else { 1.0 };
             for m in 0..self.units[i].mounts.len() {
                 let mt = self.types[self.units[i].ty].mounts[m].clone();
                 let w = self.weapons[mt.weapon].clone();
@@ -886,6 +1021,7 @@ impl Sim {
                 } else {
                     (w.burst_interval - (w.burst - 1) as f32 * w.burst_gap).max(w.burst_gap)
                         * jitter
+                        * slow
                 };
                 if st.in_mag == 0 && st.stock > 0 {
                     let load = st.stock.min(w.magazine);
@@ -920,12 +1056,15 @@ impl Sim {
         let err = if ty.vehicle {
             w.dispersion
         } else {
-            let e = w.dispersion.hypot(self.cfg.infantry_aim_error);
-            if self.units[shooter].moving {
-                e * 2.5
-            } else {
-                e
+            let u = &self.units[shooter];
+            let mut e = w.dispersion.hypot(self.cfg.infantry_aim_error);
+            if u.moving {
+                e *= 2.5;
             }
+            if u.wound == Wound::Light {
+                e *= 1.5;
+            }
+            e * (1.0 + 2.0 * u.suppression.min(1.0))
         };
         let pitch = (dy + drop).atan2(range) + self.rng.normal() * err;
         let yaw = dz.atan2(dx) + self.rng.normal() * err;
@@ -999,7 +1138,20 @@ impl Sim {
             for _ in 0..n_sub {
                 let np;
                 (np, v) = ballistics::step(p, v, &drag, &self.air, h);
-                if let Some((u, at, face)) = self.find_hit(p, np, self.p_team[j]) {
+                let mut near = std::mem::take(&mut self.near);
+                near.clear();
+                let calibre = self.ammo[ammo].calibre_mm;
+                let hit = self.find_hit(p, np, self.p_team[j], calibre, &mut near);
+                // Rounds passing close suppress, up to where the round hits something.
+                let stop = hit.map_or(f32::MAX, |h| h.3);
+                for &(u, amount, t) in &near {
+                    if t < stop {
+                        let s = &mut self.units[u as usize].suppression;
+                        *s = (*s + amount).min(1.5);
+                    }
+                }
+                self.near = near;
+                if let Some((u, at, face, _)) = hit {
                     self.apply_hit(u, j, at, face, v);
                     remove = true;
                     break;
@@ -1044,7 +1196,17 @@ impl Sim {
 
     /// First enemy hit by the segment a→b: (unit, hit point, face) where face is the armour facing
     /// struck (0 front, 1 side, 2 rear/top) and its world-space normal.
-    fn find_hit(&self, a: [f32; 3], b: [f32; 3], team: u8) -> Option<(usize, [f32; 3], Face)> {
+    /// First enemy hit by the segment a→b: (unit, hit point, face, position along the segment).
+    /// Soldiers the segment passes close to without hitting go into `near` with the suppression it
+    /// causes (see `infantry::near_miss`).
+    fn find_hit(
+        &self,
+        a: [f32; 3],
+        b: [f32; 3],
+        team: u8,
+        calibre_mm: f32,
+        near: &mut Vec<(u32, f32, f32)>,
+    ) -> Option<(usize, [f32; 3], Face, f32)> {
         let mid = [(a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5];
         let half = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt() * 0.5 + 6.0;
         let mut best: Option<(f32, usize, [f32; 3], Face)> = None;
@@ -1060,13 +1222,23 @@ impl Sim {
                 let half = [ty.size[0] * 0.5, ty.size[1] * 0.5, ty.size[2] * 0.5];
                 segment_obb(a, b, c, half, unit.heading)
             } else {
-                let (h, r) = if unit.prone {
-                    (PRONE_CENTRE, PRONE_RADIUS)
-                } else {
-                    (ty.size[1] * 0.55, ty.size[0] * 0.75)
+                let (h, r) = match unit.stance {
+                    Stance::Prone => (PRONE.centre, PRONE.radius),
+                    Stance::Crouch => (CROUCH.centre, CROUCH.radius),
+                    Stance::Stand => (ty.size[1] * 0.55, ty.size[0] * 0.75),
                 };
                 let c = [unit.pos[0], unit.pos[1] + h, unit.pos[2]];
-                segment_sphere(a, b, c, r).map(|t| (t, (1u8, [0.0, 0.0, 0.0])))
+                let (t, d2) = closest_approach(a, b, c);
+                if d2 <= r * r {
+                    Some((t, (1u8, [0.0, 0.0, 0.0])))
+                } else {
+                    // Count the pass once: where it's closest, strictly inside this segment.
+                    let s = near_miss(calibre_mm, d2.sqrt());
+                    if s > 0.0 && t > 0.0 && t < 1.0 {
+                        near.push((u as u32, s, t));
+                    }
+                    None
+                }
             };
             if let Some((t, face)) = hit
                 && best.as_ref().is_none_or(|b| t < b.0)
@@ -1079,7 +1251,7 @@ impl Sim {
                 best = Some((t, u, at, face));
             }
         });
-        best.map(|(_, u, at, face)| (u, at, face))
+        best.map(|(t, u, at, face)| (u, at, face, t))
     }
 
     fn apply_hit(&mut self, u: usize, projectile: usize, at: [f32; 3], face: Face, vel: [f32; 3]) {
@@ -1113,9 +1285,7 @@ impl Sim {
                 ImpactKind::Ricochet
             }
         } else {
-            // Wide spread: from a graze to a hit that puts a soldier out of the fight at once.
-            let dmg = ammo.damage * self.rng.range(0.5, 2.0);
-            self.damage(u, dmg);
+            self.wound(u, ammo.damage);
             ImpactKind::Soft
         };
         self.events.push(Event::Impact {
@@ -1133,6 +1303,7 @@ impl Sim {
             unit.moving = false;
             self.stats.kills += 1;
             self.events.push(Event::Killed { unit: u as u32 });
+            self.casualty(u);
         }
     }
 }
@@ -1142,8 +1313,8 @@ fn wrap_angle(a: f32) -> f32 {
     (a + std::f32::consts::PI).rem_euclid(t) - std::f32::consts::PI
 }
 
-/// Parameter t in [0, 1] where segment a→b first comes within `r` of `c`, if it does.
-fn segment_sphere(a: [f32; 3], b: [f32; 3], c: [f32; 3], r: f32) -> Option<f32> {
+/// Where segment a→b comes closest to `c`: (parameter t in [0, 1], squared distance).
+fn closest_approach(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> (f32, f32) {
     let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
@@ -1153,7 +1324,7 @@ fn segment_sphere(a: [f32; 3], b: [f32; 3], c: [f32; 3], r: f32) -> Option<f32> 
         0.0
     };
     let d = [ac[0] - ab[0] * t, ac[1] - ab[1] * t, ac[2] - ab[2] * t];
-    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= r * r).then_some(t)
+    (t, d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
 }
 
 /// Where segment a→b enters a box (centre c, half-extents `half` in its own frame, turned by `yaw`
@@ -1340,8 +1511,9 @@ mod tests {
 
     #[test]
     fn perfect_shooters_hit_at_range() {
-        // No dispersion and no aiming error: fire control must put rounds on a standing target at
-        // every range, on flat ground and up a slope rising 30 m.
+        // No dispersion and no aiming error: fire control must put rounds on standing targets at
+        // every range, on flat ground and up a slope rising 30 m. A hit puts a soldier out of action
+        // or down, so there's a row of quiet targets to shoot at.
         for (range, rise) in [(150.0f32, 0.0f32), (450.0, 0.0), (480.0, 30.0)] {
             let terrain = Heightfield::from_fn(1001, 1001, 2.0, move |x, _| {
                 ((x + range / 2.0) / range).clamp(0.0, 1.0) * rise
@@ -1362,18 +1534,19 @@ mod tests {
                 -std::f32::consts::FRAC_PI_2,
             )
             .unwrap();
-            let target = s
-                .spawn(
-                    "ru_rifleman",
-                    1,
-                    range / 2.0,
-                    0.0,
-                    std::f32::consts::FRAC_PI_2,
-                )
-                .unwrap();
-            s.units[target as usize].hp = 1e9; // keep the target standing
-            s.units[target as usize].mounts.clear(); // and quiet
-            for _ in 0..200 {
+            for k in 0..8 {
+                let t = s
+                    .spawn(
+                        "ru_rifleman",
+                        1,
+                        range / 2.0,
+                        k as f32 * 4.0,
+                        std::f32::consts::FRAC_PI_2,
+                    )
+                    .unwrap();
+                s.units[t as usize].mounts.clear();
+            }
+            for _ in 0..400 {
                 s.step();
             }
             let st = s.stats();
@@ -1398,8 +1571,10 @@ mod tests {
             -std::f32::consts::FRAC_PI_2,
         )
         .unwrap();
-        s.spawn("ru_rifleman", 1, 150.0, 0.0, std::f32::consts::FRAC_PI_2)
+        let target = s
+            .spawn("ru_rifleman", 1, 150.0, 0.0, std::f32::consts::FRAC_PI_2)
             .unwrap();
+        s.units[target as usize].mounts.clear(); // only the machine gun\'s rounds in the air
         let (mut rounds, mut tracers) = (0, 0);
         for _ in 0..200 {
             s.step();
@@ -1433,7 +1608,11 @@ mod tests {
             s.alive_count(1) > 0,
             "red wiped out within 2 minutes: {st:?}"
         );
-        assert!(s.units().iter().any(|u| u.alive && u.prone));
+        assert!(
+            s.units()
+                .iter()
+                .any(|u| u.alive && u.stance == Stance::Prone)
+        );
     }
 
     #[test]

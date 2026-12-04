@@ -38,17 +38,16 @@
     },
     {
       "metric": "red_losses",
-      "min": 20
+      "min": 10
     },
     {
       "metric": "blue_losses",
-      "min": 2,
       "max": 20
     },
     {
       "metric": "duration",
-      "min": 100,
-      "max": 450
+      "min": 20,
+      "max": 300
     }
   ]
 }

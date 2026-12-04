@@ -14,7 +14,7 @@ extends SceneTree
 const UAL := "res://spikes/data/anim/ual_standard.glb"
 const SOLDIER := "res://assets/models/soldiers/soldier_base.glb"
 const OUT := "res://assets/anim/soldier_anims.res"
-const CLIPS := ["Idle", "Walk", "Jog_Fwd", "Crouch_Idle", "Death01", "Hit_Chest"]
+const CLIPS := ["Idle", "Walk", "Jog_Fwd", "Crouch_Idle", "Crouch_Fwd", "Death01", "Hit_Chest"]
 const SKEL := "%GeneralSkeleton:"
 
 var skel: Skeleton3D

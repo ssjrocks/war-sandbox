@@ -192,13 +192,14 @@ func _update_rigs(alpha: float) -> void:
 	var pos: PackedVector3Array = sim.unit_positions_lerp(alpha)
 	var heads: PackedFloat32Array = sim.unit_headings()
 	var alive: PackedByteArray = sim.unit_alive()
-	var prone: PackedByteArray = sim.unit_prone()
+	var stance: PackedByteArray = sim.unit_stance()
 	var moving: PackedByteArray = sim.unit_moving()
+	var morale: PackedByteArray = sim.unit_morale()
 	var decay := get_process_delta_time() * 12.0
 	for i in _rig_of:
 		var r: SoldierRig = _rig_of[i]
 		var snap := r.state == ""
-		var s := "dead" if alive[i] == 0 else ("prone" if prone[i] else ("walk" if moving[i] else "idle"))
+		var s := _rig_state(alive[i] == 1, stance[i], moving[i] == 1, morale[i] == 2)
 		r.set_state(s, snap)
 		if s == "prone" or s == "dead":
 			r.basis = _ground_basis(pos[i], heads[i] + PI)
@@ -206,6 +207,22 @@ func _update_rigs(alpha: float) -> void:
 			r.basis = SoldierRig.face_heading(heads[i])
 		r.position = pos[i] - r.basis.z * (0.05 * r.kick)  # recoil shoves the body back a little
 		r.kick = maxf(0.0, r.kick - decay)
+
+
+## Animation state for a soldier: stance 0 stand / 1 crouch / 2 prone; `routed` = his group broke.
+static func _rig_state(alive: bool, stance: int, moving: bool, routed: bool) -> String:
+	if not alive:
+		return "dead"
+	if moving:
+		if stance == 1:
+			return "crouch_walk"
+		return "run" if routed else "walk"
+	match stance:
+		2:
+			return "prone"
+		1:
+			return "crouch"
+	return "idle"
 
 
 ## Starts the recoil of animated soldiers that fired (shot events from WarSim.take_events()).
