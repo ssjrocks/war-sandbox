@@ -3,7 +3,11 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 3 (scenario editor and scripting), starting
+## Current phase: 4 (real-world maps), next
+
+Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 4).
+
+## Phase 3: done (v0.3.0, scenario editor and scripting)
 
 Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 3). Done when: a "convoy ambush" and a "company attack on a village" are
 built in-game, saved and reloaded.
@@ -19,7 +23,14 @@ built in-game, saved and reloaded.
 | 4. Scenario save/load in the game; ORBAT templates (section, platoon, company) for both sides | Done: Save / Load, `--scenario=PATH`; ORBAT `subunits`, squads to companies |
 | 5. Editor UX: drag-place, rotate, copy/paste, undo/redo, area painting, route drawing, unit inspector | Done: drag-to-face placing, turn, copy/paste, Delete, undo/redo, drawn routes, inspector, trigger editor with painted areas |
 | 6. Spectator v1: follow and orbit cameras, free camera, slow motion, info overlays | Done: T follow, O orbit, C free camera, 0.1× slow motion, L labels, I side status |
-| 7. Release v0.3.0 (v0.2.x releases along the way) | Next |
+| 7. Release v0.3.0 (v0.2.x releases along the way) | Done: v0.3.0 |
+
+**Open from Phase 3** (none block Phase 4):
+- "A company attack on a village" needs buildings, which come with Phase 4's real maps. The convoy ambush can be
+  built, saved and reloaded in the game (and `game/data/scenarios/convoy_sejny.json` is one).
+- The in-game trigger editor makes one condition and one action per trigger; combined conditions, orders and
+  reserves still need the scenario file.
+- Riders can't fire from their carriers; there's no in-game menu of the bundled scenarios (use `--scenario=`).
 
 ## Phase 2: done (v0.2.0, real combat model)
 

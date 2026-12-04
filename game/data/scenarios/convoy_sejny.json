@@ -1,0 +1,134 @@
+{
+  "id": "convoy_sejny",
+  "name": "Convoy ambush at Sejny",
+  "description": "Three BTR-82As carrying their squads drive south down the slope west of Sejny. A US rifle platoon waits 150 m west of their route, holding fire until the lead vehicle reaches the kill zone; a trigger then frees it. Hit, the BTRs stop, the squads get out and attack.",
+  "map": {
+    "kind": "real",
+    "name": "suwalki_4km"
+  },
+  "centre": [
+    -950,
+    -100
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "name": "ambush",
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -1050,
+        -100
+      ],
+      "facing_deg": 90,
+      "roe": {
+        "fire": "hold"
+      }
+    },
+    {
+      "name": "btrs",
+      "orbat": "ru_btr_platoon_vehicles",
+      "team": 1,
+      "at": [
+        -900,
+        -750
+      ],
+      "facing_deg": 180,
+      "roe": {
+        "fire": "return_fire"
+      },
+      "orders": [
+        {
+          "move": {
+            "route": [
+              [
+                -900,
+                -600
+              ],
+              [
+                -900,
+                500
+              ]
+            ],
+            "formation": "column",
+            "until": "contact"
+          }
+        },
+        {
+          "roe": {
+            "fire": "free"
+          }
+        },
+        {
+          "dismount": {}
+        },
+        {
+          "hold": {}
+        }
+      ]
+    },
+    {
+      "name": "squads",
+      "orbat": "ru_btr_platoon_dismounts",
+      "team": 1,
+      "at": [
+        -900,
+        -800
+      ],
+      "facing_deg": 180,
+      "mounted_in": "btrs",
+      "after_orders": "advance",
+      "orders": [
+        {
+          "hold": {
+            "until": {
+              "after_s": 5
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "name": "Ambush sprung",
+      "when": {
+        "area": {
+          "centre": [
+            -900,
+            -150
+          ],
+          "radius_m": 70,
+          "side": "red"
+        }
+      },
+      "do": [
+        {
+          "roe": {
+            "force": "ambush",
+            "roe": {
+              "fire": "free"
+            }
+          }
+        },
+        {
+          "message": "The lead BTR is in the kill zone: fire!"
+        }
+      ]
+    },
+    {
+      "name": "Convoy destroyed",
+      "when": {
+        "losses": {
+          "force": "btrs",
+          "share": 1.0
+        }
+      },
+      "do": [
+        {
+          "message": "All three BTRs are out"
+        }
+      ]
+    }
+  ]
+}

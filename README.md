@@ -4,9 +4,10 @@ An open-source military sandbox: spawn real-world soldiers, vehicles, aircraft a
 real-world maps, then let battles play out. Script every unit's moves, give teams rules of
 engagement and let them fight on their own, or mix the two. Watch from any camera, tweak, replay.
 
-**Status: Phase 2 (real combat model) is done in v0.2.0: platoons manoeuvre and follow rules of engagement. Phase 3 (scenario editor and scripting) is next.**
+**Status: Phase 3 (scenario editor and scripting) is done in v0.3.0: script battles, set traps with triggers,
+save and load them, and watch with follow and free cameras. Phase 4 (real-world maps) is next.**
 A playable sandbox: a NATO and a Russian platoon with two tanks each fight on their own on real terrain, and
-you can add units, give orders, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
+you can add units, give orders and scripts, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
 roadmap, [status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
 
 ![Two infantry lines trading fire across a real slope near Sejny, with map markers for every unit](docs/images/v0.1.0_battle.png)
@@ -74,6 +75,58 @@ Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 ## Release notes
 
 Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.3.0 (2026-12-04): script, trap, save, watch
+
+![A BTR-82A convoy stopped in an ambush near Sejny: the squads are out on foot beside their carriers, and the lead BTR burns](docs/images/v0.3.0_convoy_ambush.png)
+
+This release finishes Phase 3, the scenario editor and scripting.
+
+- **Orders and scripts.**
+  - Select units and Shift + right click to queue waypoints, or right-drag to draw a whole route. Selected units
+    show the route they still have to go.
+  - In scenario files, forces follow scripts: move along a route in line, column or wedge, hold, advance, mount,
+    dismount, change rules of engagement. Any step can end early after some time, on contact, or at a share of
+    losses. When the script runs out, a force holds or hands over to the group tactics.
+  - "Strict" forces keep to their script whatever comes in.
+- **Troop carriers.** M2A4 Bradleys and BTR-82As carry their squads.
+  - Press M to send soldiers to the nearest carrier with a seat, and U to let them out at the back.
+  - Riders are out of sight and out of reach until then. A knocked-out carrier spills them out, and one that blows
+    up takes them with it.
+- **Guided missiles.**
+  - The Bradley's TOW-2B flies over a tank and fires down through its roof.
+  - Russian Kornet teams guide their missiles all the way. Kill the gunner and the missile flies on blind.
+  - Tank guns now miss sometimes at long range (about three in four first rounds hit at 3 km).
+- **Triggers.**
+  - The Triggers button opens a panel to make them in the game: when a side enters an area you paint on the map,
+    at a time, on a flag, or when a named force loses some of its strength.
+  - Then: show a message, set a flag, tell a force to open fire or hold it, or end the battle.
+  - Fired triggers go on a timeline at the top right.
+  - Scenario files can do more: bring in reserves, give new orders, combine conditions.
+
+  ![The trigger editor beside the map: a red-side area painted as a circle, and the list of triggers in words](docs/images/v0.3.0_trigger_editor.png)
+- **Save and load.** Save writes the battle as it stands to a file: positions, orders still to carry out, riders,
+  reserves and triggers that can still fire. Load starts a battle from one. `--scenario=PATH` does the same at
+  startup; try `--scenario=res://data/scenarios/convoy_sejny.json`, the ambush in the picture above.
+- **Editing.**
+  - Drag while placing to set the facing, and `[` and `]` to turn the selection.
+  - Ctrl+C and Ctrl+V copy and paste it, and Delete removes it.
+  - Ctrl+Z and Ctrl+Y undo and redo all of these.
+  - A unit inspector shows the selected unit's state, rules, rounds left and damage.
+  - New formations: squads, tank platoons, and rifle and tank companies for both sides.
+
+  ![Two tanks selected, each with its drawn route, and the inspector on the right listing rounds left](docs/images/v0.3.0_routes_and_inspector.png)
+- **Watching.**
+  - T follows the selected unit, O orbits slowly, and C switches to a free camera (WASD flies, the wheel climbs).
+  - 0 is slow motion at a tenth of real speed.
+  - L labels nearby units with what they're doing, and I shows each side's state.
+
+  ![Unit labels over two tanks ("advancing in line") and the two sides' status at the top](docs/images/v0.3.0_spectator.png)
+- Known limits:
+  - There are no buildings or forest yet, so "a company attack on a village" waits for Phase 4's real maps.
+  - The in-game trigger editor makes one condition and one action per trigger.
+  - Riders can't fire from their carriers.
+  - The art is still stand-ins (box tanks, unclothed soldiers).
 
 ### v0.2.0 (2026-12-04): squads that manoeuvre
 
