@@ -4,6 +4,11 @@
   "description": "A unit type: a soldier with a role, or a vehicle.",
   "type": "object",
   "properties": {
+    "ammo_stowage": {
+      "description": "Where a vehicle keeps its main-gun ammunition (what happens when it's hit).",
+      "$ref": "#/$defs/Stowage",
+      "default": "hull"
+    },
     "armour": {
       "anyOf": [
         {
@@ -277,6 +282,15 @@
           "type": "string",
           "const": "optics"
         }
+      ]
+    },
+    "Stowage": {
+      "description": "Main-gun ammunition stowage: a turret bustle behind blast doors with blow-out panels (the crew\nsurvives a detonation), an autoloader carousel under the turret, or racks in the hull.",
+      "type": "string",
+      "enum": [
+        "bustle",
+        "carousel",
+        "hull"
       ]
     },
     "TracerColour": {

@@ -95,12 +95,11 @@ func _ready() -> void:
 		func(unit: int) -> bool: return views.is_vehicle_type(sim.unit_types()[unit]))
 	if opts.has("bench") or opts.has("screenshot") or opts.has("ui-test"):
 		AudioServer.set_bus_mute(0, true)  # test runs stay silent
-	# Vehicles destroyed before the first frame (--warmup) still burn.
-	var alive: PackedByteArray = sim.unit_alive()
-	var types: PackedInt32Array = sim.unit_types()
+	# Vehicles set on fire before the first frame (--warmup) still burn.
+	var flags: PackedByteArray = sim.unit_vehicle_flags()
 	var where: PackedVector3Array = sim.unit_positions()
-	for i in alive.size():
-		if alive[i] == 0 and views.is_vehicle_type(types[i]):
+	for i in flags.size():
+		if flags[i] & 4:
 			fx.add_fire(where[i])
 	cam = RtsCamera.new()
 	cam.height_at = h

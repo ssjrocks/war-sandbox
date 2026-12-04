@@ -25,6 +25,7 @@ type Face = (u8, [f32; 3]);
 const TARGET_CANDIDATES: usize = 4;
 
 mod armour;
+pub mod damage;
 mod infantry;
 mod sensors;
 pub use armour::Zone;
@@ -93,6 +94,11 @@ pub struct Stats {
     /// High-explosive bursts, and soldiers hit by their fragments.
     pub explosions: u64,
     pub fragment_hits: u64,
+    /// Vehicle crew hit, vehicles left unable to move, catastrophic detonations, crews that bailed out.
+    pub crew_casualties: u64,
+    pub mobility_kills: u64,
+    pub catastrophic: u64,
+    pub bailouts: u64,
     pub penetrations: u64,
     pub non_penetrations: u64,
     pub ground_impacts: u64,
@@ -161,6 +167,10 @@ pub struct UnitType {
     pub eye_height: f32,
     pub sensors: Vec<crate::catalogue::Sensor>,
     pub smoke_salvos: u32,
+    pub crew: u32,
+    pub ammo_stowage: crate::catalogue::Stowage,
+    /// Crew and components inside (vehicles), in local coordinates.
+    pub internals: Vec<(damage::Part, [f32; 3])>,
     pub model: String,
     pub mounts: Vec<MountType>,
 }
@@ -218,6 +228,8 @@ pub struct Unit {
     pub last_fired: f64,
     smoke_left: u32,
     smoke_ready: f64,
+    /// Crew and components (vehicles).
+    pub vehicle: damage::VehicleState,
     down_for: f32,
     /// Where an advancing unit is heading (the nearest enemy when last looked), and when to look again.
     goal: Option<[f32; 2]>,
@@ -252,14 +264,10 @@ pub enum Event {
         kind: ImpactKind,
         ammo: u16,
     },
-    Killed {
-        unit: u32,
-    },
+    /// Out of action. `how` for vehicles: 1 abandoned, 2 burning, 3 catastrophic (0 for soldiers).
+    Killed { unit: u32, how: u8 },
     /// A high-explosive burst.
-    Explosion {
-        pos: [f32; 3],
-        ammo: u16,
-    },
+    Explosion { pos: [f32; 3], ammo: u16 },
 }
 
 /// Uniform grid over the map holding unit indices, rebuilt each tick (counting sort).
@@ -532,6 +540,18 @@ impl Sim {
                 eye_height: if vehicle { u.size_m[1] * 0.85 } else { 1.6 },
                 sensors: u.sensors.clone(),
                 smoke_salvos: u.smoke_salvos,
+                crew: u.crew,
+                ammo_stowage: u.ammo_stowage,
+                internals: if vehicle {
+                    damage::internals(
+                        u.size_m,
+                        u.armour.unwrap_or_default().hull_height_m,
+                        u.crew,
+                        u.ammo_stowage,
+                    )
+                } else {
+                    Vec::new()
+                },
                 model: u.model.clone(),
                 mounts,
             });
@@ -668,6 +688,7 @@ impl Sim {
             last_fired: f64::NEG_INFINITY,
             smoke_left: t.smoke_salvos,
             smoke_ready: 0.0,
+            vehicle: damage::VehicleState::new(),
             down_for: 0.0,
             goal: None,
             goal_in: 0.0,
@@ -932,6 +953,10 @@ impl Sim {
             }
             let ty = &self.types[self.units[i].ty];
             let soldier = !ty.vehicle;
+            if ty.vehicle && self.units[i].vehicle.mobility_kill {
+                self.units[i].moving = false;
+                continue;
+            }
             let engaged = self.engaged(i);
             let state = self
                 .groups
@@ -1082,7 +1107,11 @@ impl Sim {
                 }
                 continue;
             }
+            if !soldier && self.units[i].vehicle.firepower_kill {
+                continue;
+            }
             let slow = if soldier { 1.0 + s } else { 1.0 };
+            let reload_factor = self.units[i].vehicle.reload_factor;
             for m in 0..self.units[i].mounts.len() {
                 let mt = self.types[self.units[i].ty].mounts[m].clone();
                 let w = self.weapons[mt.weapon].clone();
@@ -1120,7 +1149,7 @@ impl Sim {
                 if st.in_mag == 0 && left > 0 {
                     st.in_mag = left.min(w.magazine);
                     st.burst_left = 0;
-                    st.cooldown += w.reload;
+                    st.cooldown += w.reload * reload_factor;
                 }
             }
         }
@@ -1433,18 +1462,6 @@ impl Sim {
         unit.smoke_left -= 1;
         unit.smoke_ready = self.time + 20.0;
         self.stats.smoke_salvos += 1;
-    }
-
-    fn damage(&mut self, u: usize, amount: f32) {
-        let unit = &mut self.units[u];
-        unit.hp -= amount;
-        if unit.hp <= 0.0 && unit.alive {
-            unit.alive = false;
-            unit.moving = false;
-            self.stats.kills += 1;
-            self.events.push(Event::Killed { unit: u as u32 });
-            self.casualty(u);
-        }
     }
 }
 

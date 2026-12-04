@@ -95,10 +95,15 @@ impl Sim {
             .max(1e-3);
         let cos = -(vel[0] * face.1[0] + vel[1] * face.1[1] + vel[2] * face.1[2]) / speed;
         let effective = armour / cos.clamp(0.33, 1.0);
+        // Low hits on the hull front or side can break the running gear, through armour or not.
+        let low = at[1] - self.units[u].pos[1] < 0.7;
+        if low && matches!(zone, Zone::HullSide | Zone::HullFront) && ammo.kind != AmmoKind::Ball {
+            self.track_hit(u, if ammo.blast.is_some() { 0.4 } else { 0.3 });
+        }
         let kind = if pen > 0.0 && pen >= effective {
             self.stats.penetrations += 1;
-            let dmg = ammo.damage * self.rng.range(0.6, 1.6);
-            self.damage(u, dmg);
+            let dir = [vel[0] / speed, vel[1] / speed, vel[2] / speed];
+            self.penetrated(u, at, dir);
             ImpactKind::Penetration
         } else {
             self.stats.non_penetrations += 1;

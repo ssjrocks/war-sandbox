@@ -233,6 +233,9 @@ pub struct Unit {
     /// Salvos of smoke grenades a vehicle can fire to screen itself (0 = none).
     #[serde(default)]
     pub smoke_salvos: u32,
+    /// Where a vehicle keeps its main-gun ammunition (what happens when it's hit).
+    #[serde(default)]
+    pub ammo_stowage: Stowage,
     /// First and last year in service (null = still in service).
     pub in_service: [Option<i32>; 2],
     pub sources: Vec<String>,
@@ -246,6 +249,17 @@ pub enum Sensor {
     /// Magnified day sight (rifle scope, gunner's sight, binoculars).
     Optics,
     Thermal,
+}
+
+/// Main-gun ammunition stowage: a turret bustle behind blast doors with blow-out panels (the crew
+/// survives a detonation), an autoloader carousel under the turret, or racks in the hull.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Stowage {
+    Bustle,
+    Carousel,
+    #[default]
+    Hull,
 }
 
 fn eyes_only() -> Vec<Sensor> {

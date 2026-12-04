@@ -373,6 +373,22 @@ impl WarSim {
         PackedFloat32Array::from(out.as_slice())
     }
 
+    /// Each unit's vehicle condition as bit flags: 1 can't move, 2 can't fire its main armament,
+    /// 4 burning (0 for soldiers and undamaged vehicles).
+    #[func]
+    fn unit_vehicle_flags(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units()
+            .iter()
+            .map(|u| {
+                let v = &u.vehicle;
+                v.mobility_kill as u8 | (v.firepower_kill as u8) << 1 | (v.burning as u8) << 2
+            })
+            .collect()
+    }
+
     /// Units of `team` in action and not running (their group hasn't broken).
     #[func]
     fn fighting_count(&self, team: i64) -> i64 {
@@ -574,7 +590,8 @@ impl WarSim {
 
     /// Events since the last call, 9 floats each: [kind, unit, x, y, z, a, b, c, code].
     /// kind 0 = shot (a,b,c = direction, code = ammo index), 1 = impact (code = impact kind:
-    /// 0 ground, 1 soft, 2 penetration, 3 ricochet; a = ammo index), 2 = killed (unit),
+    /// 0 ground, 1 soft, 2 penetration, 3 ricochet; a = ammo index), 2 = out of action (unit; code
+    /// for vehicles: 1 abandoned, 2 burning, 3 catastrophic),
     /// 3 = high-explosive burst (a = ammo index).
     #[func]
     fn take_events(&mut self) -> PackedFloat32Array {
@@ -621,9 +638,19 @@ impl WarSim {
                         k,
                     ])
                 }
-                Event::Killed { unit } => {
+                Event::Killed { unit, how } => {
                     let p = sim.units()[unit as usize].pos;
-                    out.extend_from_slice(&[2.0, unit as f32, p[0], p[1], p[2], 0.0, 0.0, 0.0, 0.0])
+                    out.extend_from_slice(&[
+                        2.0,
+                        unit as f32,
+                        p[0],
+                        p[1],
+                        p[2],
+                        0.0,
+                        0.0,
+                        0.0,
+                        how as f32,
+                    ])
                 }
                 Event::Explosion { pos, ammo } => out.extend_from_slice(&[
                     3.0,

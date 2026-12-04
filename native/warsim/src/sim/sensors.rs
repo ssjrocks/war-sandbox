@@ -176,7 +176,8 @@ impl Sim {
         let (o, t) = (&self.units[i], &self.units[target]);
         let range = ((t.pos[0] - o.pos[0]).powi(2) + (t.pos[2] - o.pos[2]).powi(2)).sqrt();
         let reach = self.reach(i, sight).max(1.0);
-        let mut rate = c.base_rate;
+        // A tank that lost its commander or sight spots more slowly.
+        let mut rate = c.base_rate * o.vehicle.sensor_factor;
         if self.types[t.ty].vehicle {
             rate *= c.vehicle_size;
         } else {

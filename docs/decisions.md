@@ -2,6 +2,25 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 5b, crew, components and kill states
+
+Code: `native/warsim/src/sim/damage.rs`. Vehicle hit points are gone: what a penetration does depends on what it hits.
+- **Internals** laid out from the vehicle's size: driver (front), engine (rear), commander, gunner (and loader with a
+  crew of four) in the turret, gun, gunner's sight, and ammunition by catalogue `ammo_stowage`: turret bustle with
+  blow-out panels (M1A2), autoloader carousel under the turret (T-90M), or hull racks.
+- **A penetration** hits parts on the penetrator's line (cos > 0.99: 90 %) or in a ~30° spall cone within 4.5 m
+  (60 % fading with distance).
+- **Results**: engine or driver → mobility kill (20 % engine fire); gun, or gunner and commander → firepower kill;
+  commander, gunner or sight lost → spotting × 0.5; loader lost → reloads × 2. Ammunition: carousel or hull 70 %
+  detonation, catastrophic (crew killed); bustle 50 % → vented, crew lives, vehicle out and burning. Low hits (under
+  0.7 m) on the hull front or side by anti-armour or HE rounds break a track 30-40 % of the time, penetrating or not.
+- **Bail-out** when burning, with two or more crew hit, when it can neither move nor fight, or 30 % after any crew
+  casualty. `Event::Killed` says how: 1 abandoned, 2 burning, 3 catastrophic (the game shows fire and the
+  detonation accordingly).
+- **Effect**: the 2 km tank duel is now 45/55 (not every penetration ends it); after an engine hit from behind most
+  crews bail out (fire risk, spall into the turret); the T-90M's carousel detonates on side hits at the turret ring,
+  the Abrams' bustle never kills its crew.
+
 ## 2026-12-04: Phase 2 step 5a, armour zones, ammunition choice, high explosive
 
 Code: `native/warsim/src/sim/armour.rs`.

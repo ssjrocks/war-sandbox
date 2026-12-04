@@ -74,6 +74,7 @@
     "thermal"
   ],
   "smoke_salvos": 2,
+  "ammo_stowage": "carousel",
   "in_service": [
     2017,
     null
@@ -83,6 +84,7 @@
     "armour/penetration: rough open-source estimates, they vary widely",
     "coax is a PKTM; modelled with the PKP's numbers",
     "Sensors: Sosna-U gunner's sight (thermal); 902G smoke grenade launchers: https://en.wikipedia.org/wiki/T-90",
-    "armour by zone (KE / CE, mm RHA): rough open-source estimates, they vary widely; T-90M figures include Relikt reactive armour"
+    "armour by zone (KE / CE, mm RHA): rough open-source estimates, they vary widely; T-90M figures include Relikt reactive armour",
+    "autoloader carousel under the turret (extra rounds in the turret bustle on the T-90M): https://en.wikipedia.org/wiki/T-90"
   ]
 }
