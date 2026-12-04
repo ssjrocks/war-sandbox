@@ -25,6 +25,9 @@
       }
     }
   ],
+  "sensors": [
+    "eyes"
+  ],
   "in_service": [
     2018,
     null

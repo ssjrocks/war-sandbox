@@ -25,12 +25,17 @@
       }
     }
   ],
+  "sensors": [
+    "eyes",
+    "optics"
+  ],
   "in_service": [
     1994,
     null
   ],
   "sources": [
     "https://en.wikipedia.org/wiki/M4_carbine",
-    "basic load 7 magazines"
+    "basic load 7 magazines",
+    "M150 Rifle Combat Optic (4x) on the M4A1: https://en.wikipedia.org/wiki/Rifle_Combat_Optic"
   ]
 }

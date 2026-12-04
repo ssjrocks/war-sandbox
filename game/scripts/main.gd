@@ -14,6 +14,8 @@ extends Node3D
 ##   --speed=X            start at this time scale
 ##   --warmup=S           run the battle S seconds before the first frame (for screenshots)
 ##   --select=A-B         select units A to B (spawn order) at the start (for screenshots)
+##   --fog=0|1            start in the fog-of-war view of Blue (0) or Red (1)
+##   --look=X,Z,YAW,PITCH,DIST  with --bench: camera at a free spot (map metres, degrees, metres)
 ##   --ui-test            drive the controls with input events and check the results (tests/ui_test.gd)
 
 const DEFAULT_MAP := "suwalki_4km"
@@ -120,13 +122,20 @@ func _ready() -> void:
 	_set_speed(SPEEDS.find(float(opts.get("speed", "1"))) if opts.has("speed") else 1)
 	if opts.has("bench"):
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-		_camera_view(String(opts.get("view", "tanks")))
+		if opts.has("look"):
+			var l: PackedStringArray = String(opts["look"]).split(",")
+			cam.look_from(Vector3(float(l[0]), 0, float(l[1])), deg_to_rad(float(l[2])),
+				deg_to_rad(float(l[3])), float(l[4]))
+		else:
+			_camera_view(String(opts.get("view", "tanks")))
 	if opts.has("select"):
 		var r: PackedStringArray = String(opts["select"]).split("-")
 		var ids := PackedInt32Array()
 		for i in range(int(r[0]), int(r[r.size() - 1]) + 1):
 			ids.append(i)
 		cmd._set_selection(ids)
+	if opts.has("fog"):
+		views.fog_team = clampi(int(opts["fog"]), -1, 1)
 	if opts.has("ui-test"):
 		UiTest.run(self)
 
@@ -167,14 +176,16 @@ func _process(delta: float) -> void:
 	var s: Dictionary = sim.stats()
 	fx.handle(events)
 	fx.update(0.0 if paused else delta * time_scale)
+	fx.update_clouds(sim.smoke_clouds(), float(s["time"]))
 	views.handle_events(events)
 	audio.handle(events, float(s["time"]), cam.global_position)
 	audio.update(float(s["time"]), cam.global_position)
 	cmd.update_view(alpha)
 	ui.set_clock(float(s["time"]))
-	ui.set_status("%s · %s · rounds in the air %d · sim %.2f ms · %d FPS" % [
+	ui.set_status("%s · %s · rounds in the air %d · sim %.2f ms · %d FPS%s" % [
 		_side_status("Blue", 0), _side_status("Red", 1), sim.projectile_count(),
-		float(s["last_step_usec"]) / 1000.0, Engine.get_frames_per_second()])
+		float(s["last_step_usec"]) / 1000.0, Engine.get_frames_per_second(),
+		["", " · view: what Blue sees", " · view: what Red sees"][views.fog_team + 1]])
 	if opts.has("bench"):
 		_bench_frame(delta)
 
@@ -195,6 +206,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				_set_speed((e as InputEventKey).keycode - KEY_1)
 			KEY_TAB:
 				ui.toggle_panel()
+			KEY_V:
+				# Fog of war: everything, what Blue sees, what Red sees.
+				views.fog_team = (views.fog_team + 2) % 3 - 1
 
 
 ## index 0..3 = SPEEDS, -1 = toggle pause.

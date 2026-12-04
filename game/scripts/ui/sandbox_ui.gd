@@ -9,7 +9,7 @@ signal speed_requested(index: int)  ## -1 = toggle pause
 
 const HELP := """Camera: WASD pan · Q/E turn · R/F tilt · wheel zoom · middle-drag orbit (Shift: pan)
 Units: left click / drag to select · right click to move · H hold · G advance · Esc deselect
-Time: Space pause · 1 slow · 2 normal · 3 fast · 4 faster · Tab hides the panel"""
+Time: Space pause · 1 slow · 2 normal · 3 fast · 4 faster · Tab hides the panel · V fog of war"""
 
 var team := 0
 var _list: ItemList

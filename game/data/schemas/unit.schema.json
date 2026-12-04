@@ -63,6 +63,16 @@
     "name": {
       "type": "string"
     },
+    "sensors": {
+      "description": "What the unit sees with (default: eyes only).",
+      "type": "array",
+      "default": [
+        "eyes"
+      ],
+      "items": {
+        "$ref": "#/$defs/Sensor"
+      }
+    },
     "size_m": {
       "description": "Width, height, length in metres (the hit volume).",
       "type": "array",
@@ -72,6 +82,13 @@
       },
       "maxItems": 3,
       "minItems": 3
+    },
+    "smoke_salvos": {
+      "description": "Salvos of smoke grenades a vehicle can fire to screen itself (0 = none).",
+      "type": "integer",
+      "format": "uint32",
+      "default": 0,
+      "minimum": 0
     },
     "sources": {
       "type": "array",
@@ -204,6 +221,23 @@
           "description": "A machine gun aligned with the main gun.",
           "type": "string",
           "const": "coax"
+        }
+      ]
+    },
+    "Sensor": {
+      "description": "A way of seeing. Magnified optics reach further; thermal works at night and partly through smoke.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "eyes",
+            "thermal"
+          ]
+        },
+        {
+          "description": "Magnified day sight (rifle scope, gunner's sight, binoculars).",
+          "type": "string",
+          "const": "optics"
         }
       ]
     },

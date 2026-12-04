@@ -198,9 +198,29 @@ pub struct Unit {
     /// Model id under game/assets/models/ (stand-ins until real models exist).
     pub model: String,
     pub mounts: Vec<Mount>,
+    /// What the unit sees with (default: eyes only).
+    #[serde(default = "eyes_only")]
+    pub sensors: Vec<Sensor>,
+    /// Salvos of smoke grenades a vehicle can fire to screen itself (0 = none).
+    #[serde(default)]
+    pub smoke_salvos: u32,
     /// First and last year in service (null = still in service).
     pub in_service: [Option<i32>; 2],
     pub sources: Vec<String>,
+}
+
+/// A way of seeing. Magnified optics reach further; thermal works at night and partly through smoke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Sensor {
+    Eyes,
+    /// Magnified day sight (rifle scope, gunner's sight, binoculars).
+    Optics,
+    Thermal,
+}
+
+fn eyes_only() -> Vec<Sensor> {
+    vec![Sensor::Eyes]
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

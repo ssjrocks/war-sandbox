@@ -24,6 +24,9 @@ pub struct Scenario {
     pub centre: [f32; 2],
     /// The battle ends after this many seconds, or earlier when one side has no one left.
     pub duration_s: f32,
+    /// Daylight (night shortens what eyes and day optics see; thermal sights don't care).
+    #[serde(default)]
+    pub light: Light,
     pub forces: Vec<Force>,
     /// Ranges the runner's statistics must fall in (for regression scenarios).
     #[serde(default)]
@@ -38,6 +41,25 @@ pub enum MapRef {
     Real { name: String },
     /// Level ground, `size_m` square (tests and regression scenarios).
     Flat { size_m: f32 },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Light {
+    #[default]
+    Day,
+    /// A moonlit night.
+    Night,
+}
+
+impl Light {
+    /// The simulation's daylight level (see `SimConfig::light`).
+    pub fn level(self) -> f32 {
+        match self {
+            Light::Day => 1.0,
+            Light::Night => 0.3,
+        }
+    }
 }
 
 /// A formation from the catalogue (`orbat`) or a single unit (`unit`), placed and given an order.
@@ -168,6 +190,7 @@ impl Scenario {
 
     /// Spawns the forces into `sim` and gives their orders; returns every unit spawned.
     pub fn apply(&self, sim: &mut Sim) -> Result<Vec<u32>, String> {
+        sim.set_light(self.light.level());
         let mut all = Vec::new();
         for (i, f) in self.forces.iter().enumerate() {
             let heading = -f.facing_deg.to_radians();

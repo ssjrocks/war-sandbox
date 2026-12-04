@@ -39,6 +39,11 @@
     "id": {
       "type": "string"
     },
+    "light": {
+      "description": "Daylight (night shortens what eyes and day optics see; thermal sights don't care).",
+      "$ref": "#/$defs/Light",
+      "default": "day"
+    },
     "map": {
       "$ref": "#/$defs/MapRef"
     },
@@ -171,6 +176,21 @@
           "required": [
             "move_to"
           ]
+        }
+      ]
+    },
+    "Light": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "day"
+          ]
+        },
+        {
+          "description": "A moonlit night.",
+          "type": "string",
+          "const": "night"
         }
       ]
     },

@@ -26,12 +26,17 @@
       "tracer_every": 5
     }
   ],
+  "sensors": [
+    "eyes",
+    "optics"
+  ],
   "in_service": [
     1997,
     null
   ],
   "sources": [
     "https://en.wikipedia.org/wiki/M240_machine_gun",
-    "gunner plus assistant's ammunition"
+    "gunner plus assistant's ammunition",
+    "M145 Machine Gun Optic (3.4x) on the M240: https://en.wikipedia.org/wiki/M145_Machine_Gun_Optic"
   ]
 }
