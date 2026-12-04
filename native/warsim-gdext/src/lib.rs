@@ -713,6 +713,45 @@ impl WarSim {
         }
     }
 
+    /// A scenario trigger: {name, message (its first message action, or ""), fired_at (game
+    /// seconds, -1 if it hasn't fired)}.
+    #[func]
+    fn trigger_info(&self, index: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(t) = self
+            .sim
+            .as_ref()
+            .and_then(|s| s.triggers().get(index.max(0) as usize))
+        else {
+            return d;
+        };
+        d.set("name", t.trigger.name.as_str());
+        let message = t.trigger.actions.iter().find_map(|a| match a {
+            warsim::sim::Action::Message(m) => Some(m.as_str()),
+            _ => None,
+        });
+        d.set("message", message.unwrap_or(""));
+        d.set("fired_at", t.fired_at.unwrap_or(-1.0));
+        d
+    }
+
+    /// Sets a scenario flag (triggers and scripts waiting on it react next tick).
+    #[func]
+    fn set_flag(&mut self, flag: GString) {
+        if let Some(sim) = self.sim.as_mut() {
+            sim.set_flag(&flag.to_string());
+        }
+    }
+
+    /// How the battle ended by trigger: -1 not over, 0 blue won, 1 red won, 2 draw.
+    #[func]
+    fn outcome(&self) -> i64 {
+        match self.sim.as_ref().and_then(|s| s.outcome()) {
+            None => -1,
+            Some(o) => o.winner.map_or(2, |w| w as i64),
+        }
+    }
+
     /// Catalogue units for menus: [{id, name, faction, class}], sorted by id.
     #[func]
     fn catalogue_units(&self) -> VarArray {
@@ -772,7 +811,8 @@ impl WarSim {
     /// kind 0 = shot (a,b,c = direction, code = ammo index), 1 = impact (code = impact kind:
     /// 0 ground, 1 soft, 2 penetration, 3 ricochet; a = ammo index), 2 = out of action (unit; code
     /// for vehicles: 1 abandoned, 2 burning, 3 catastrophic),
-    /// 3 = high-explosive burst (a = ammo index).
+    /// 3 = high-explosive burst (a = ammo index), 4 = trigger fired (code = trigger index, see
+    /// trigger_info).
     #[func]
     fn take_events(&mut self) -> PackedFloat32Array {
         let Some(sim) = self.sim.as_mut() else {
@@ -843,6 +883,9 @@ impl WarSim {
                     0.0,
                     0.0,
                 ]),
+                Event::Trigger { index } => {
+                    out.extend_from_slice(&[4.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, index as f32])
+                }
             }
         }
         PackedFloat32Array::from(out.as_slice())

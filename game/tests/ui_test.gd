@@ -242,6 +242,20 @@ func _run() -> void:
 	var rig: SoldierRig = main.views._rig_of.get(walker)
 	_check(rig != null and rig.state == "walk", "moving soldier walks (%s)" % ("no rig" if rig == null else rig.state))
 
+	# Scenario triggers: a message on screen, the timeline, and the end of the battle.
+	var trig := {"id": "ui", "name": "UI", "map": {"kind": "flat", "size_m": 1000}, "centre": [0, 0],
+		"duration_s": 600, "forces": [],
+		"triggers": [
+			{"name": "Contact report", "when": {"time_s": 0}, "do": [{"message": "Enemy armour seen"}]},
+			{"name": "Ceasefire", "when": {"flag": "stop"}, "do": [{"end": {}}]}]}
+	var errs: PackedStringArray = sim.spawn_scenario(JSON.stringify(trig))
+	_check(errs.is_empty(), "a scenario with triggers loads: %s" % errs)
+	sim.step(2)
+	await _frames(2)
+	_check(ui._message.text == "Enemy armour seen", "the trigger's message shows (%s)" % ui._message.text)
+	_check(ui._timeline.text.ends_with("Contact report"), "and goes on the timeline (%s)" % ui._timeline.text)
+	_check(not ui._outcome.visible, "no result yet")
+
 	# Sounds: shots queue up and start once their sound reaches the camera (game time runs again).
 	# Its own firefight, so it doesn't depend on who is still alive from the checks above.
 	sim.spawn_unit("ru_rifleman", 1, spot + Vector3(80, 0, 40), PI / 2.0)
@@ -277,6 +291,15 @@ func _run() -> void:
 	_check(cmd.placing.is_empty(), "right click cancels placing")
 	await _key(KEY_TAB)
 	_check(not ui._panel.visible, "Tab hides the panel")
+
+	# A trigger ends the battle: the result shows and the clock stops.
+	if main.paused:
+		await _key(KEY_SPACE)
+	sim.set_flag("stop")
+	sim.step(1)
+	await _frames(2)
+	_check(ui._outcome.visible and ui._outcome.text == "Draw", "the end trigger shows the result (%s)" % ui._outcome.text)
+	_check(main.paused, "and stops the clock")
 
 	_finish()
 

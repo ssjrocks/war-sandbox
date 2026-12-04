@@ -2,6 +2,36 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 2, triggers, flags and actions
+
+Code: `native/warsim/src/sim/triggers.rs`; scenario `triggers` and force `reserve`; messages, timeline and result
+in the game.
+- **Conditions**: `time_s`; `area` (at least `count` units of a side inside a circle); `losses` of a named force;
+  `detected` (the other side saw a unit of the named force in the last 10 s); `fired` (the named force has fired);
+  `flag`; and `all` / `any` / `not`.
+- **Actions**:
+  - `set_flag`.
+  - `roe` (a named force's rules, field by field).
+  - `orders` (replace a named force's script).
+  - `activate` (bring in a `reserve` force, which isn't spawned until then).
+  - `message`.
+  - `end` (a winner, or a draw).
+- **Firing**: a trigger fires once, or with `repeat` every time its condition goes from false to true. Scripts can
+  wait for a flag (`until: {"flag": ...}`), which is how separate forces act together.
+- **Checks at load**: triggers may only name forces that exist, `activate` only reserves, and reserves need a
+  name. An action that still fails at run time (e.g. orders a script refuses) goes to `Sim::trigger_errors` and
+  the battle carries on.
+- **Spawning**: forces are spawned by `scenario::spawn_force`, shared by scenario loading and `activate`. Carriers
+  are spawned before their riders whatever the file order.
+- **Battle runner**: a battle ended by a trigger stops there, and its verdict is the result.
+- **Game**: a fired trigger's message shows across the top for 8 s, and the timeline at the top right lists the
+  last eight triggers with their game time. An `end` shows the result and stops the clock.
+- **Regression**: `triggered_ambush`. The ambush holds fire until the column's head enters the kill zone, then a
+  trigger frees it: first shot at about 346 s, and Blue wins every run.
+- **Testing while a game runs**: `tools/offscreen.sh` now refuses to start a GPU run while another program holds
+  over 4 GB of video memory. I had been running offscreen tests during a game (14 GB of VRAM in use), and one
+  aborted out of video memory inside Terrain3D. The UI test runs with `godot --headless` instead, without the GPU.
+
 ## 2026-12-04: Phase 3 step 1d, fire-control error for vehicle guns
 
 Code: `SimConfig::vehicle_aim_error` (0.35 mrad) in `native/warsim/src/sim/mod.rs`; test

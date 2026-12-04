@@ -36,6 +36,11 @@ var _activity: Label
 var _roe_fire: Array[Button] = []
 var _roe_range: Array[Button] = []
 var _roe_retreat: Array[Button] = []
+var _message: Label  ## a scenario trigger's message, fading after a few seconds
+var _message_left := 0.0
+var _timeline: Label  ## triggers fired so far, newest last
+var _timeline_lines: PackedStringArray = []
+var _outcome: Label
 
 
 func setup(units: Array, orbats: Array, credits_text: String) -> void:
@@ -47,6 +52,7 @@ func setup(units: Array, orbats: Array, credits_text: String) -> void:
 	_build_top_bar()
 	_build_roe_panel()
 	_build_footer(credits_text)
+	_build_scenario_labels()
 	_refresh()
 
 
@@ -168,6 +174,67 @@ func show_roe(count: int, roe: Dictionary) -> void:
 ## What the first selected unit is doing ("bounding forward"...), under the panel's title.
 func set_activity(text: String) -> void:
 	_activity.text = "Now: " + text if text != "" else ""
+
+
+func _build_scenario_labels() -> void:
+	_message = Label.new()
+	_message.add_theme_font_size_override("font_size", 20)
+	_message.add_theme_color_override("font_color", Color(1.0, 0.92, 0.6))
+	_message.add_theme_color_override("font_outline_color", Color.BLACK)
+	_message.add_theme_constant_override("outline_size", 5)
+	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_message.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_message.offset_top = 95
+	add_child(_message)
+	_timeline = Label.new()
+	_timeline.add_theme_font_size_override("font_size", 12)
+	_timeline.add_theme_color_override("font_outline_color", Color.BLACK)
+	_timeline.add_theme_constant_override("outline_size", 3)
+	_timeline.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_timeline.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_timeline.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_timeline.offset_top = 52
+	_timeline.offset_right = -14
+	add_child(_timeline)
+	_outcome = Label.new()
+	_outcome.add_theme_font_size_override("font_size", 40)
+	_outcome.add_theme_color_override("font_outline_color", Color.BLACK)
+	_outcome.add_theme_constant_override("outline_size", 8)
+	_outcome.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_outcome.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_outcome.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_outcome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_outcome.visible = false
+	add_child(_outcome)
+
+
+## Shows a scenario message for `seconds` (real time).
+func show_message(text: String, seconds := 8.0) -> void:
+	_message.text = text
+	_message.modulate.a = 1.0
+	_message_left = seconds
+
+
+## Adds a fired trigger to the timeline ("01:23  Ambush sprung"), keeping the last eight.
+func add_timeline(game_time: float, text: String) -> void:
+	var t := int(game_time)
+	_timeline_lines.append("%02d:%02d  %s" % [t / 60, t % 60, text])
+	if _timeline_lines.size() > 8:
+		_timeline_lines = _timeline_lines.slice(_timeline_lines.size() - 8)
+	_timeline.text = "\n".join(_timeline_lines)
+
+
+## The battle is over: a banner across the middle.
+func show_outcome(text: String) -> void:
+	_outcome.text = text
+	_outcome.visible = true
+
+
+func _process(delta: float) -> void:
+	if _message_left > 0.0:
+		_message_left -= delta
+		_message.modulate.a = clampf(_message_left, 0.0, 1.0)  # fade out over the last second
 
 
 func _build_footer(credits_text: String) -> void:

@@ -7,7 +7,7 @@
 //! degrees (0 north, 90 east).
 
 use crate::Heightfield;
-use crate::sim::{Order, RoeSettings, Sim, Task};
+use crate::sim::{Order, RoeSettings, Sim, Task, Trigger};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -31,6 +31,9 @@ pub struct Scenario {
     #[serde(default)]
     pub roe: SideRoe,
     pub forces: Vec<Force>,
+    /// Conditions and what happens when they come true (see `sim/triggers.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<Trigger>,
     /// Ranges the runner's statistics must fall in (for regression scenarios).
     #[serde(default)]
     pub expect: Vec<Expect>,
@@ -103,6 +106,9 @@ pub struct Force {
     /// Start riding in the carriers of the force with this `name` (filled in turn).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mounted_in: Option<String>,
+    /// Held back until a trigger's `activate` brings it in (needs a `name`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reserve: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -211,6 +217,40 @@ impl Scenario {
                 ));
             }
         }
+        // Triggers may only name forces that exist, and reserves need a name to be brought in by.
+        let names: Vec<&str> = s.forces.iter().filter_map(|f| f.name.as_deref()).collect();
+        for (i, f) in s.forces.iter().enumerate() {
+            if f.reserve && f.name.is_none() {
+                return Err(format!("force {i}: a reserve needs a \"name\""));
+            }
+        }
+        for (k, t) in s.triggers.iter().enumerate() {
+            let mut used = Vec::new();
+            t.when.forces(&mut used);
+            for a in &t.actions {
+                match a {
+                    crate::sim::Action::Roe { force, .. } => used.push(force.clone()),
+                    crate::sim::Action::Orders { force, tasks } => {
+                        used.push(force.clone());
+                        for task in tasks {
+                            task.check().map_err(|e| format!("trigger {k}: {e}"))?;
+                        }
+                    }
+                    crate::sim::Action::Activate(n)
+                        if !s
+                            .forces
+                            .iter()
+                            .any(|f| f.reserve && f.name.as_ref() == Some(n)) =>
+                    {
+                        return Err(format!("trigger {k}: no reserve force named '{n}'"));
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(n) = used.iter().find(|n| !names.contains(&n.as_str())) {
+                return Err(format!("trigger {k}: no force named '{n}'"));
+            }
+        }
         if s.duration_s.is_nan() || s.duration_s <= 0.0 {
             return Err("duration_s must be > 0".into());
         }
@@ -240,70 +280,24 @@ impl Scenario {
         sim.set_team_roe(0, self.roe.blue);
         sim.set_team_roe(1, self.roe.red);
         let mut all = Vec::new();
-        let mut spawned: Vec<Vec<u32>> = Vec::new();
+        // Carriers before their riders, whatever the order in the file.
+        let (mut first, mut riders) = (Vec::new(), Vec::new());
         for (i, f) in self.forces.iter().enumerate() {
-            let heading = -f.facing_deg.to_radians();
-            let ids = match (&f.orbat, &f.unit) {
-                (Some(o), _) => sim.spawn_orbat(o, f.team, f.at[0], f.at[1], heading),
-                (_, Some(u)) => sim
-                    .spawn(u, f.team, f.at[0], f.at[1], heading)
-                    .map(|i| vec![i]),
-                _ => unreachable!("checked in from_json"),
+            if f.reserve {
+                continue;
             }
-            .map_err(|e| format!("force {i}: {e}"))?;
-            let order = match f.order {
-                ForceOrder::Hold => Order::Hold,
-                ForceOrder::Advance => Order::Advance,
-                ForceOrder::MoveTo { to } => Order::MoveTo { x: to[0], z: to[1] },
-            };
-            for &id in &ids {
-                sim.order(id, order);
+            if f.mounted_in.is_some() {
+                riders.push(i);
+            } else {
+                first.push(i);
             }
-            if let Some(&first) = ids.first() {
-                let group = sim.units()[first as usize].group;
-                if let Some(roe) = f.roe {
-                    sim.set_group_roe(group, roe);
-                }
-                if !f.orders.is_empty() {
-                    sim.set_group_script(group, f.orders.clone())
-                        .map_err(|e| format!("force {i}: {e}"))?;
-                }
-                if let Some(n) = &f.name {
-                    sim.set_group_name(group, n);
-                }
-            }
-            spawned.push(ids.clone());
+        }
+        for i in first.into_iter().chain(riders) {
+            let ids = spawn_force(sim, &self.forces[i]).map_err(|e| format!("force {i}: {e}"))?;
             all.extend(ids);
         }
-        // Riders into their carriers, filling each in turn.
-        for (i, f) in self.forces.iter().enumerate() {
-            let Some(n) = &f.mounted_in else {
-                continue;
-            };
-            let carriers: Vec<u32> = self
-                .forces
-                .iter()
-                .zip(&spawned)
-                .filter(|(o, _)| o.name.as_ref() == Some(n) && o.team == f.team)
-                .flat_map(|(_, ids)| ids.iter().copied())
-                .collect();
-            let mut c = 0;
-            for &s in &spawned[i] {
-                while c < carriers.len() && !sim.board(s, carriers[c]) {
-                    c += 1;
-                }
-                if c == carriers.len() {
-                    let seats: u32 = carriers
-                        .iter()
-                        .map(|c| sim.types()[sim.units()[*c as usize].ty].passengers)
-                        .sum();
-                    return Err(format!(
-                        "force {i}: {} soldiers don't fit in the {seats} seats of '{n}'",
-                        spawned[i].len()
-                    ));
-                }
-            }
-        }
+        sim.add_reserves(self.forces.iter().filter(|f| f.reserve).cloned().collect());
+        sim.add_triggers(self.triggers.clone());
         Ok(all)
     }
 }
@@ -353,6 +347,64 @@ pub fn load_map(dir: &Path) -> Result<Heightfield, String> {
 /// The scenario JSON Schema (pretty JSON).
 pub fn json_schema() -> String {
     serde_json::to_string_pretty(&schema_for!(Scenario)).unwrap() + "\n"
+}
+
+/// Spawns one force: places it, gives its order, rules, script and name, and puts riders in the
+/// carriers of the force they're `mounted_in` (which must exist already). Returns the units.
+pub fn spawn_force(sim: &mut Sim, f: &Force) -> Result<Vec<u32>, String> {
+    let heading = -f.facing_deg.to_radians();
+    let ids = match (&f.orbat, &f.unit) {
+        (Some(o), _) => sim.spawn_orbat(o, f.team, f.at[0], f.at[1], heading)?,
+        (_, Some(u)) => vec![sim.spawn(u, f.team, f.at[0], f.at[1], heading)?],
+        _ => return Err("give exactly one of \"orbat\" or \"unit\"".into()),
+    };
+    let order = match f.order {
+        ForceOrder::Hold => Order::Hold,
+        ForceOrder::Advance => Order::Advance,
+        ForceOrder::MoveTo { to } => Order::MoveTo { x: to[0], z: to[1] },
+    };
+    for &id in &ids {
+        sim.order(id, order);
+    }
+    let Some(&first) = ids.first() else {
+        return Ok(ids);
+    };
+    let group = sim.units()[first as usize].group;
+    if let Some(roe) = f.roe {
+        sim.set_group_roe(group, roe);
+    }
+    if !f.orders.is_empty() {
+        sim.set_group_script(group, f.orders.clone())?;
+    }
+    if let Some(n) = &f.name {
+        sim.set_group_name(group, n);
+    }
+    if let Some(n) = &f.mounted_in {
+        // Fill the named force's carriers in turn.
+        let carriers: Vec<u32> = sim
+            .groups()
+            .iter()
+            .filter(|g| g.team == f.team && &g.name == n)
+            .flat_map(|g| g.members.iter().copied())
+            .collect();
+        let mut c = 0;
+        for &s in &ids {
+            while c < carriers.len() && !sim.board(s, carriers[c]) {
+                c += 1;
+            }
+            if c == carriers.len() {
+                let seats: u32 = carriers
+                    .iter()
+                    .map(|c| sim.types()[sim.units()[*c as usize].ty].passengers)
+                    .sum();
+                return Err(format!(
+                    "{} soldiers don't fit in the {seats} seats of '{n}'",
+                    ids.len()
+                ));
+            }
+        }
+    }
+    Ok(ids)
 }
 
 #[cfg(test)]
