@@ -1,0 +1,122 @@
+{
+  "id": "triggered_ambush",
+  "name": "Ambush sprung by trigger",
+  "description": "A Russian platoon marches south in column, returning fire only. The US platoon beside the track holds fire until the column's head enters the kill zone; a trigger then frees it. The battle ends when the column has lost 60 %.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "name": "ambush",
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        100,
+        0
+      ],
+      "facing_deg": 90,
+      "order": "hold",
+      "roe": {
+        "fire": "hold"
+      }
+    },
+    {
+      "name": "column",
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        300,
+        -450
+      ],
+      "facing_deg": 180,
+      "roe": {
+        "fire": "return_fire"
+      },
+      "orders": [
+        {
+          "move": {
+            "route": [
+              [
+                300,
+                -300
+              ],
+              [
+                300,
+                600
+              ]
+            ],
+            "formation": "column",
+            "until": "contact"
+          }
+        },
+        {
+          "advance": {}
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "name": "Ambush sprung",
+      "when": {
+        "area": {
+          "centre": [
+            300,
+            0
+          ],
+          "radius_m": 60,
+          "side": "red"
+        }
+      },
+      "do": [
+        {
+          "roe": {
+            "force": "ambush",
+            "roe": {
+              "fire": "free"
+            }
+          }
+        },
+        {
+          "message": "The column is in the kill zone: fire!"
+        }
+      ]
+    },
+    {
+      "name": "Column destroyed",
+      "when": {
+        "losses": {
+          "force": "column",
+          "share": 0.6
+        }
+      },
+      "do": [
+        {
+          "end": {
+            "winner": "blue"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_win_share",
+      "min": 0.8
+    },
+    {
+      "metric": "blue_first_shot",
+      "min": 250
+    },
+    {
+      "metric": "red_losses",
+      "min": 10
+    }
+  ]
+}

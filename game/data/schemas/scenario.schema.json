@@ -57,6 +57,13 @@
         "blue": {},
         "red": {}
       }
+    },
+    "triggers": {
+      "description": "Conditions and what happens when they come true (see `sim/triggers.rs`).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Trigger"
+      }
     }
   },
   "additionalProperties": false,
@@ -69,6 +76,319 @@
     "forces"
   ],
   "$defs": {
+    "Action": {
+      "description": "What a trigger does.",
+      "oneOf": [
+        {
+          "description": "Set a flag (scripts waiting with `until: {\"flag\": ...}` move on).",
+          "type": "object",
+          "properties": {
+            "set_flag": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "set_flag"
+          ]
+        },
+        {
+          "description": "Change a force's rules of engagement (fields left out stay as they are).",
+          "type": "object",
+          "properties": {
+            "roe": {
+              "type": "object",
+              "properties": {
+                "force": {
+                  "type": "string"
+                },
+                "roe": {
+                  "$ref": "#/$defs/RoeSettings"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "force",
+                "roe"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "roe"
+          ]
+        },
+        {
+          "description": "Replace a force's orders with these tasks.",
+          "type": "object",
+          "properties": {
+            "orders": {
+              "type": "object",
+              "properties": {
+                "force": {
+                  "type": "string"
+                },
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/Task"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "force",
+                "tasks"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "orders"
+          ]
+        },
+        {
+          "description": "Bring in a reserve force (one with `\"reserve\": true`), by name.",
+          "type": "object",
+          "properties": {
+            "activate": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "activate"
+          ]
+        },
+        {
+          "description": "Show a message on screen.",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "message"
+          ]
+        },
+        {
+          "description": "End the battle: `winner` blue or red, or leave it out for a draw.",
+          "type": "object",
+          "properties": {
+            "end": {
+              "type": "object",
+              "properties": {
+                "winner": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Side"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "end"
+          ]
+        }
+      ]
+    },
+    "Condition": {
+      "description": "What a trigger waits for.",
+      "oneOf": [
+        {
+          "description": "The battle has run this many seconds.",
+          "type": "object",
+          "properties": {
+            "time_s": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "time_s"
+          ]
+        },
+        {
+          "description": "At least `count` units of `side` in action inside the circle (map metres).",
+          "type": "object",
+          "properties": {
+            "area": {
+              "type": "object",
+              "properties": {
+                "centre": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "float"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2
+                },
+                "count": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "default": 1,
+                  "minimum": 0
+                },
+                "radius_m": {
+                  "type": "number",
+                  "format": "float"
+                },
+                "side": {
+                  "$ref": "#/$defs/Side"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "centre",
+                "radius_m",
+                "side"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "area"
+          ]
+        },
+        {
+          "description": "The named force has this share (0-1) of its strength out of action.",
+          "type": "object",
+          "properties": {
+            "losses": {
+              "type": "object",
+              "properties": {
+                "force": {
+                  "type": "string"
+                },
+                "share": {
+                  "type": "number",
+                  "format": "float"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "force",
+                "share"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "losses"
+          ]
+        },
+        {
+          "description": "The other side has seen a unit of the named force in the last 10 s.",
+          "type": "object",
+          "properties": {
+            "detected": {
+              "type": "object",
+              "properties": {
+                "force": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "force"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "detected"
+          ]
+        },
+        {
+          "description": "A unit of the named force has fired.",
+          "type": "object",
+          "properties": {
+            "fired": {
+              "type": "object",
+              "properties": {
+                "force": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "force"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "fired"
+          ]
+        },
+        {
+          "description": "The flag is set.",
+          "type": "object",
+          "properties": {
+            "flag": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "flag"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "all"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/Condition"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "not"
+          ]
+        }
+      ]
+    },
     "Expect": {
       "description": "A statistic over all runs and the range it must fall in.",
       "type": "object",
@@ -154,6 +474,10 @@
           "items": {
             "$ref": "#/$defs/Task"
           }
+        },
+        "reserve": {
+          "description": "Held back until a trigger's `activate` brings it in (needs a `name`).",
+          "type": "boolean"
         },
         "roe": {
           "description": "Rules of engagement for this force's group (over its side's).",
@@ -376,6 +700,14 @@
       },
       "additionalProperties": false
     },
+    "Side": {
+      "description": "A side, in scenario files.",
+      "type": "string",
+      "enum": [
+        "blue",
+        "red"
+      ]
+    },
     "SideRoe": {
       "type": "object",
       "properties": {
@@ -563,6 +895,36 @@
         }
       ]
     },
+    "Trigger": {
+      "description": "A condition and what happens when it comes true.",
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Action"
+          }
+        },
+        "name": {
+          "description": "For the timeline and messages.",
+          "type": "string",
+          "default": ""
+        },
+        "repeat": {
+          "description": "Fire again each time the condition comes true after being false (default: once).",
+          "type": "boolean",
+          "default": false
+        },
+        "when": {
+          "$ref": "#/$defs/Condition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "when",
+        "do"
+      ]
+    },
     "Until": {
       "description": "A condition that ends a task early.",
       "oneOf": [
@@ -597,6 +959,19 @@
           "additionalProperties": false,
           "required": [
             "losses"
+          ]
+        },
+        {
+          "description": "A trigger has set this flag.",
+          "type": "object",
+          "properties": {
+            "flag": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "flag"
           ]
         }
       ]

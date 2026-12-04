@@ -14,8 +14,8 @@ built in-game, saved and reloaded.
 | 1b. Troop carriers (M2A4 Bradley, BTR-82A) with mount and dismount | Done (`sim/carriers.rs`); M / U keys; `convoy_ambush` |
 | 1c. Guided missiles (TOW-2B, Kornet) and the Bradley's TOW | Done (command guidance, top attack); `tanks_vs_kornets`, `bradleys_vs_tanks` |
 | 1d. Fire-control errors for vehicle guns (first-round hits at range) | Done: 0.35 mrad, 77 % first-round hits at 3 km |
-| 2. Triggers, actions and flags; a timeline UI | Next |
-| 3. Mixed mode ("scripted, then automatic"; "strict") | |
+| 2. Triggers, actions and flags; a timeline UI | Done (`sim/triggers.rs`); messages, timeline strip, result banner; `triggered_ambush` |
+| 3. Mixed mode ("scripted, then automatic"; "strict") | Next |
 | 4. Scenario save/load in the game; ORBAT templates (section, platoon, company) for both sides | |
 | 5. Editor UX: drag-place, rotate, copy/paste, undo/redo, area painting, route drawing, unit inspector | |
 | 6. Spectator v1: follow and orbit cameras, free camera, slow motion, info overlays | |
@@ -74,6 +74,8 @@ statistic on purpose, update the scenario's range in the same commit and say why
 
 Never open a visible window for tests on the dev PC (someone may be using it). Use
 `tools/offscreen.sh -- godot --max-fps 30 --path game ...`: an invisible X display, the real GPU, no sound.
+It refuses while another program holds over 4 GB of video memory (a game): run tests with `godot --headless`
+then (the UI test works headless), and take screenshots later.
 The game's own options make screenshots reproducible: `-- --bench=3 --warmup=60 --view=soldiers
 --no-reports --screenshot=$PWD/build/x.png` (views: start, overview, infantry, soldiers, enemy, enemy_close,
 crossfire, tanks; or `--look=X,Z,YAW,PITCH,DIST`; `--fog=0|1` for a side's view). `game/tools/demo_trace.gd` prints the demo battle's timeline headlessly;

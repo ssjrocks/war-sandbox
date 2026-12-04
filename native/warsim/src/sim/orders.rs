@@ -35,7 +35,7 @@ pub enum Formation {
 }
 
 /// A condition that ends a task early.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Until {
     /// Seconds after the task started.
@@ -44,6 +44,8 @@ pub enum Until {
     Contact,
     /// This share of the group (0-1) is out of action.
     Losses(f32),
+    /// A trigger has set this flag.
+    Flag(String),
 }
 
 /// One step of a script.
@@ -90,7 +92,7 @@ impl Task {
             | Task::Hold { until }
             | Task::Advance { until }
             | Task::Mount { until, .. }
-            | Task::Dismount { until } => *until,
+            | Task::Dismount { until } => until.clone(),
             Task::Roe(_) => None,
         }
     }
@@ -357,6 +359,7 @@ impl Sim {
             Until::Losses(share) => {
                 group.casualties as f32 >= share * group.start_strength.max(1) as f32
             }
+            Until::Flag(f) => self.flag(&f),
         }
     }
 

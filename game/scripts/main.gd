@@ -39,6 +39,7 @@ var tick_s := 0.05
 var accumulator := 0.0
 var time_scale := 1.0
 var paused := false
+var _outcome_shown := false
 var speed_index := 1
 # Bench bookkeeping
 var bench_time := 0.0
@@ -183,6 +184,7 @@ func _process(delta: float) -> void:
 	if tracers.instance_count > 0:
 		tracers.buffer = tracer_buf
 	var events: PackedFloat32Array = sim.take_events()
+	_scenario_events(events)
 	var s: Dictionary = sim.stats()
 	fx.handle(events)
 	fx.update(0.0 if paused else delta * time_scale)
@@ -207,6 +209,27 @@ func _process(delta: float) -> void:
 		["", " · view: what Blue sees", " · view: what Red sees"][views.fog_team + 1]])
 	if opts.has("bench"):
 		_bench_frame(delta)
+
+
+## Scenario triggers: their messages on screen, the timeline, and the end of the battle.
+func _scenario_events(events: PackedFloat32Array) -> void:
+	var i := 0
+	while i + 8 < events.size():
+		if int(events[i]) == 4:
+			var info: Dictionary = sim.trigger_info(int(events[i + 8]))
+			var msg: String = info.get("message", "")
+			var name: String = info.get("name", "")
+			ui.add_timeline(float(info.get("fired_at", 0.0)), name if name != "" else msg)
+			if msg != "":
+				ui.show_message(msg)
+		i += 9
+	if not _outcome_shown:
+		var o: int = sim.outcome()
+		if o >= 0:
+			_outcome_shown = true
+			ui.show_outcome(["Blue wins", "Red wins", "Draw"][o])
+			if not paused:
+				_set_speed(-1)  # stop the clock on the result
 
 
 ## Shows the selection's rules of engagement in the panel (hidden with no selection).

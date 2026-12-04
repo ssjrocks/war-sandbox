@@ -45,6 +45,7 @@ fn run(
     while (sim.time() as f32) < s.duration_s
         && sim.fighting_count(0) > 0
         && sim.fighting_count(1) > 0
+        && sim.outcome().is_none()
     {
         if let Some(every) = trace
             && sim.time() as f32 >= next_trace
@@ -76,10 +77,14 @@ fn run(
     Ok(RunResult {
         seed,
         duration: sim.time() as f32,
-        winner: match (fighting[0] > 0, fighting[1] > 0) {
-            (true, false) => Some(0),
-            (false, true) => Some(1),
-            _ => None,
+        // A trigger's verdict, else whoever still has someone fighting.
+        winner: match sim.outcome() {
+            Some(o) => o.winner,
+            None => match (fighting[0] > 0, fighting[1] > 0) {
+                (true, false) => Some(0),
+                (false, true) => Some(1),
+                _ => None,
+            },
         },
         losses: [(start[0] - alive[0]) as u32, (start[1] - alive[1]) as u32],
         vehicle_losses,

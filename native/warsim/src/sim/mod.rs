@@ -34,6 +34,7 @@ mod missile_tests;
 mod orders;
 mod roe;
 mod sensors;
+mod triggers;
 pub use armour::Zone;
 pub use group_ai::{Activity, Advance, GroupConfig, Tactic};
 use infantry::{CROUCH, PRONE, near_miss};
@@ -41,6 +42,7 @@ pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
 pub use orders::{Formation, Script, Task, Until};
 pub use roe::{Fire, Roe, RoeSettings};
 pub use sensors::{Contact, SensorConfig, Smoke};
+pub use triggers::{Action, Condition, Outcome, Side, Trigger, TriggerState};
 
 #[derive(Clone, Debug)]
 pub struct SimConfig {
@@ -319,6 +321,8 @@ pub enum Event {
     Killed { unit: u32, how: u8 },
     /// A high-explosive burst.
     Explosion { pos: [f32; 3], ammo: u16 },
+    /// Trigger number `index` (in `Sim::triggers`) fired.
+    Trigger { index: u32 },
 }
 
 /// Uniform grid over the map holding unit indices, rebuilt each tick (counting sort).
@@ -427,6 +431,13 @@ pub struct Sim {
     /// Per team, the game time each unit was last spotted by that team.
     spotted: [Vec<f64>; 2],
     smokes: Vec<Smoke>,
+    triggers: Vec<TriggerState>,
+    /// Forces held back until a trigger activates them.
+    reserves: Vec<crate::scenario::Force>,
+    flags: std::collections::HashSet<String>,
+    outcome: Option<Outcome>,
+    /// Trigger actions that couldn't be carried out (e.g. an unknown force name).
+    pub trigger_errors: Vec<String>,
     /// Near misses found this substep: (unit, suppression, position along the segment).
     near: Vec<(u32, f32, f32)>,
     grid: Grid,
@@ -475,6 +486,11 @@ impl Sim {
             groups: Vec::new(),
             spotted: [Vec::new(), Vec::new()],
             smokes: Vec::new(),
+            triggers: Vec::new(),
+            reserves: Vec::new(),
+            flags: Default::default(),
+            outcome: None,
+            trigger_errors: Vec::new(),
             near: Vec::new(),
             grid,
             events: Vec::new(),
@@ -885,6 +901,7 @@ impl Sim {
         self.grid.rebuild(&self.units);
         self.update_targets();
         self.update_infantry();
+        self.update_triggers();
         self.update_scripts();
         self.update_carriers();
         self.update_groups();
