@@ -373,6 +373,57 @@ impl WarSim {
         sim.units().iter().map(|u| u.alive as u8).collect()
     }
 
+    /// 1 for each soldier riding inside a carrier (hidden; it can't be selected).
+    #[func]
+    fn unit_aboard(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units()
+            .iter()
+            .map(|u| u.aboard.is_some() as u8)
+            .collect()
+    }
+
+    /// Riders in each unit and its seats, as {riders, seats} (0, 0 for anything but a carrier).
+    #[func]
+    fn unit_load(&self, index: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return d;
+        };
+        if let Some(u) = sim.units().get(index.max(0) as usize) {
+            d.set("riders", u.riders.len() as i64);
+            d.set("seats", sim.types()[u.ty].passengers as i64);
+        }
+        d
+    }
+
+    /// Soldiers walk to the nearest friendly carrier with a free seat (within 300 m) and get in.
+    /// Returns how many found a seat.
+    #[func]
+    fn order_mount(&mut self, ids: PackedInt32Array) -> i64 {
+        let Some(sim) = self.sim.as_mut() else {
+            return 0;
+        };
+        let mut n = 0;
+        for id in ids.as_slice() {
+            // An order of its own: out of its group's script, like any other order.
+            sim.order(*id as u32, Order::Hold);
+            n += sim.send_to_carrier(*id as u32, 300.0) as i64;
+        }
+        n
+    }
+
+    /// Carriers stop and let their riders out.
+    #[func]
+    fn order_unload(&mut self, ids: PackedInt32Array) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        for id in ids.as_slice() {
+            sim.unload(*id as u32);
+        }
+    }
+
     /// 1 for each unit moving this tick.
     #[func]
     fn unit_moving(&self) -> PackedByteArray {
@@ -808,7 +859,7 @@ impl WarSim {
             .units()
             .iter()
             .enumerate()
-            .filter(|(_, u)| !sim.types()[u.ty].vehicle)
+            .filter(|(_, u)| !sim.types()[u.ty].vehicle && u.aboard.is_none())
             .map(|(i, u)| {
                 let d = [u.pos[0] - pos.x, u.pos[1] - pos.y, u.pos[2] - pos.z];
                 (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], i as i32)
@@ -838,8 +889,10 @@ impl WarSim {
         let hidden = hidden.as_slice();
         let mut buf = Vec::with_capacity(sim.unit_count() * 16);
         for (i, u) in sim.units().iter().enumerate() {
-            let show =
-                u.alive && !sim.types()[u.ty].vehicle && hidden.get(i).is_none_or(|h| *h == 0);
+            let show = u.alive
+                && u.aboard.is_none()
+                && !sim.types()[u.ty].vehicle
+                && hidden.get(i).is_none_or(|h| *h == 0);
             let s = if show { 1.0 } else { 0.0 };
             let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
             let c = TEAM_COLOURS[(u.team as usize).min(1)];
@@ -886,7 +939,10 @@ impl WarSim {
         let mut buf = Vec::with_capacity(sim.unit_count() * 16);
         for (i, u) in sim.units().iter().enumerate() {
             let ty = &sim.types()[u.ty];
-            let show = u.alive && ty.vehicle == vehicles && hidden.get(i).is_none_or(|h| *h == 0);
+            let show = u.alive
+                && u.aboard.is_none()
+                && ty.vehicle == vehicles
+                && hidden.get(i).is_none_or(|h| *h == 0);
             let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
             let top = match u.stance {
                 Stance::Prone => 0.5,
@@ -1010,6 +1066,8 @@ fn class_name(c: UnitClass) -> &'static str {
         UnitClass::Rifleman => "rifleman",
         UnitClass::MachineGunner => "machine_gunner",
         UnitClass::Mbt => "mbt",
+        UnitClass::Ifv => "ifv",
+        UnitClass::Apc => "apc",
     }
 }
 

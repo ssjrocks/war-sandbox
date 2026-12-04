@@ -211,12 +211,14 @@ func _update_rigs(alpha: float) -> void:
 	var stance: PackedByteArray = sim.unit_stance()
 	var moving: PackedByteArray = sim.unit_moving()
 	var morale: PackedByteArray = sim.unit_morale()
+	var aboard: PackedByteArray = sim.unit_aboard()
 	var decay := get_process_delta_time() * 12.0
 	for i in _rig_of:
 		var r: SoldierRig = _rig_of[i]
 		var snap := r.state == ""
 		var s := _rig_state(alive[i] == 1, stance[i], moving[i] == 1, morale[i] == 2)
-		r.visible = _fog.size() <= i or _fog[i] == 0
+		# Riders are inside their carrier until rigs are handed out again (every 0.2 s).
+		r.visible = (_fog.size() <= i or _fog[i] == 0) and (i >= aboard.size() or aboard[i] == 0)
 		r.set_state(s, snap)
 		if s == "prone" or s == "dead":
 			r.basis = _ground_basis(pos[i], heads[i] + PI)

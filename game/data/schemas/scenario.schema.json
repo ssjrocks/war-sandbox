@@ -124,6 +124,20 @@
           "type": "number",
           "format": "float"
         },
+        "mounted_in": {
+          "description": "Start riding in the carriers of the force with this `name` (filled in turn).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "A name for scripts to refer to (e.g. `{\"mount\": {\"into\": \"bradleys\"}}`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "orbat": {
           "type": [
             "string",
@@ -487,6 +501,64 @@
           "additionalProperties": false,
           "required": [
             "roe"
+          ]
+        },
+        {
+          "description": "Get into the carriers of the group named `into` (a scenario force's `name`).",
+          "type": "object",
+          "properties": {
+            "mount": {
+              "type": "object",
+              "properties": {
+                "into": {
+                  "type": "string"
+                },
+                "until": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Until"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "into"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "mount"
+          ]
+        },
+        {
+          "description": "Carriers stop and let their riders out; riders get out.",
+          "type": "object",
+          "properties": {
+            "dismount": {
+              "type": "object",
+              "properties": {
+                "until": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Until"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "dismount"
           ]
         }
       ]

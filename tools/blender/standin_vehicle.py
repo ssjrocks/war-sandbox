@@ -15,6 +15,14 @@ Front faces Blender +Y, which the glTF exporter turns into Godot's forward (-Z).
   blender -b --factory-startup --python tools/blender/standin_vehicle.py -- \
       --id mbt_generic --out build/standins/mbt_generic.glb \
       --hull 6.9 3.6 1.5 --turret 3.0 2.9 0.8 --gun 5.6 0.13 --turret-y -0.3 --wheels 6
+
+The carriers (catalogue m2a4_bradley, btr_82a):
+
+  ... --id ifv_generic --out game/assets/models/standins/ifv_generic.glb \
+      --hull 6.4 3.6 1.75 --turret 2.4 2.2 0.85 --gun 2.4 0.04 --turret-y 0.3 --wheels 6
+  ... --id apc_generic --out game/assets/models/standins/apc_generic.glb \
+      --hull 7.5 2.9 1.6 --turret 1.6 1.5 0.65 --gun 2.2 0.045 --turret-y 1.2 --wheels 4 \
+      --wheeled --clearance 0.55
 """
 
 import argparse
@@ -37,6 +45,7 @@ def args():
     ap.add_argument("--turret-y", type=float, default=-0.3, help="turret ring offset along the hull (+ = forward)")
     ap.add_argument("--clearance", type=float, default=0.45, help="ground to hull bottom")
     ap.add_argument("--wheels", type=int, default=6, help="road wheels per side")
+    ap.add_argument("--wheeled", action="store_true", help="big road wheels and no tracks (an 8x8 carrier)")
     return ap.parse_args(argv)
 
 
@@ -104,8 +113,14 @@ def main():
     barrel.parent = gun
     empty("muzzle_0", (0, gl, 0), gun)
 
+    if a.wheeled:
+        r = 0.55
+        for side, x in (("L", -(hw / 2 + 0.15)), ("R", hw / 2 + 0.15)):
+            for i in range(a.wheels):
+                y = -hl * 0.38 + i * (hl * 0.76) / max(1, a.wheels - 1)
+                cylinder(f"wheel_{side}_{i + 1:02d}", r, 0.4, (x, y, r - hull_mid_z), (0, 1.5708, 0), hull, dark)
     track_w = min(0.65, hw * 0.18)
-    for side, x in (("L", -(hw / 2 - track_w / 2)), ("R", hw / 2 - track_w / 2)):
+    for side, x in (() if a.wheeled else (("L", -(hw / 2 - track_w / 2)), ("R", hw / 2 - track_w / 2))):
         track_h = a.clearance + 0.35  # from the ground up to just above the hull floor
         box(f"track_{side}", (track_w + 0.02, hl * 0.98, track_h), (x, 0, track_h / 2 - hull_mid_z), hull, dark)
         for i in range(a.wheels):

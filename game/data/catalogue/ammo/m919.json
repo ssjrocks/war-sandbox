@@ -1,0 +1,19 @@
+{
+  "id": "m919",
+  "name": "25 mm M919 APFSDS-T",
+  "kind": "apfsds",
+  "calibre_mm": 25,
+  "muzzle_velocity_mps": 1385,
+  "drag": {
+    "model": "constant",
+    "k": 0.00012
+  },
+  "damage": 150,
+  "penetration_mm": 70,
+  "penetration_loss_per_km": 0.12,
+  "sources": [
+    "https://en.wikipedia.org/wiki/M242_Bushmaster",
+    "https://en.wikipedia.org/wiki/25_%C3%97_137_mm",
+    "armour/penetration: rough open-source estimates, they vary widely"
+  ]
+}

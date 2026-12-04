@@ -97,6 +97,12 @@ pub struct Force {
     /// from `order` at the start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<Task>,
+    /// A name for scripts to refer to (e.g. `{"mount": {"into": "bradleys"}}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Start riding in the carriers of the force with this `name` (filled in turn).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mounted_in: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -194,6 +200,16 @@ impl Scenario {
                 t.check()
                     .map_err(|e| format!("force {i}, order {k}: {e}"))?;
             }
+            if let Some(n) = &f.mounted_in
+                && !s
+                    .forces
+                    .iter()
+                    .any(|o| o.name.as_ref() == Some(n) && o.team == f.team)
+            {
+                return Err(format!(
+                    "force {i}: no force of its side named '{n}' to ride in"
+                ));
+            }
         }
         if s.duration_s.is_nan() || s.duration_s <= 0.0 {
             return Err("duration_s must be > 0".into());
@@ -224,6 +240,7 @@ impl Scenario {
         sim.set_team_roe(0, self.roe.blue);
         sim.set_team_roe(1, self.roe.red);
         let mut all = Vec::new();
+        let mut spawned: Vec<Vec<u32>> = Vec::new();
         for (i, f) in self.forces.iter().enumerate() {
             let heading = -f.facing_deg.to_radians();
             let ids = match (&f.orbat, &f.unit) {
@@ -251,8 +268,41 @@ impl Scenario {
                     sim.set_group_script(group, f.orders.clone())
                         .map_err(|e| format!("force {i}: {e}"))?;
                 }
+                if let Some(n) = &f.name {
+                    sim.set_group_name(group, n);
+                }
             }
+            spawned.push(ids.clone());
             all.extend(ids);
+        }
+        // Riders into their carriers, filling each in turn.
+        for (i, f) in self.forces.iter().enumerate() {
+            let Some(n) = &f.mounted_in else {
+                continue;
+            };
+            let carriers: Vec<u32> = self
+                .forces
+                .iter()
+                .zip(&spawned)
+                .filter(|(o, _)| o.name.as_ref() == Some(n) && o.team == f.team)
+                .flat_map(|(_, ids)| ids.iter().copied())
+                .collect();
+            let mut c = 0;
+            for &s in &spawned[i] {
+                while c < carriers.len() && !sim.board(s, carriers[c]) {
+                    c += 1;
+                }
+                if c == carriers.len() {
+                    let seats: u32 = carriers
+                        .iter()
+                        .map(|c| sim.types()[sim.units()[*c as usize].ty].passengers)
+                        .sum();
+                    return Err(format!(
+                        "force {i}: {} soldiers don't fit in the {seats} seats of '{n}'",
+                        spawned[i].len()
+                    ));
+                }
+            }
         }
         Ok(all)
     }

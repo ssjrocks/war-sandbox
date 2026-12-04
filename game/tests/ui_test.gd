@@ -195,7 +195,33 @@ func _run() -> void:
 	await _frames(2)
 	_check(int(sim.unit_roe(tanks[0])["fire"]) == 0, "back to fire at will")
 
+	# Carriers: a Bradley and a soldier; M sends him in, U lets him out.
+	var ifv: int = sim.spawn_unit("m2a4_bradley", 0, spot + Vector3(-80, 0, -60), 0.0)
+	var rider: int = sim.spawn_unit("us_rifleman", 0, spot + Vector3(-60, 0, -60), 0.0)
+	cmd._set_selection(PackedInt32Array([rider]))
+	await _key(KEY_M)
+	sim.step(400)  # 20 s
+	_check(sim.unit_aboard()[rider] == 1, "M: the soldier got into the Bradley")
+	_check(int(sim.unit_load(ifv)["riders"]) == 1, "the Bradley has one rider")
+	_check(cmd._alive_selected().is_empty(), "a rider can't stay selected")
+	await _click(cam.unproject_position(sim.unit_positions()[ifv] + Vector3(0, 1, 0)))
+	_check(cmd.selected == PackedInt32Array([ifv]), "click selects the Bradley, not its rider: %s" % cmd.selected)
+	if main.opts.has("ui-shots"):
+		# A look at the carriers' stand-ins (only when saving screenshots).
+		sim.spawn_unit("btr_82a", 0, spot + Vector3(-60, 0, -75), 0.0)
+		var saved := cam.global_transform
+		cam.look_from(spot + Vector3(-70, 0, -65), deg_to_rad(-35.0), deg_to_rad(20.0), 28.0)
+		await _shot("carriers")
+		cam.global_transform = saved
+	await _frames(2)
+	_check(ui._activity.text.contains("1 of 6 seats"), "panel shows the seats (%s)" % ui._activity.text)
+	await _key(KEY_U)
+	sim.step(60)  # 3 s
+	_check(sim.unit_aboard()[rider] == 0, "U: he got out")
+	await _key(KEY_ESCAPE)
+
 	# Hold and advance.
+	cmd._set_selection(tanks)
 	await _key(KEY_H)
 	var p0: PackedVector3Array = sim.unit_positions()
 	sim.step(100)

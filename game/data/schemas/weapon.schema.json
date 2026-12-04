@@ -93,6 +93,11 @@
           "description": "Shoulder-fired anti-tank rocket or recoilless launcher.",
           "type": "string",
           "const": "launcher"
+        },
+        {
+          "description": "A vehicle's 20-40 mm cannon (bursts of darts or high explosive).",
+          "type": "string",
+          "const": "autocannon"
         }
       ]
     }

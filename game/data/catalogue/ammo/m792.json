@@ -1,0 +1,21 @@
+{
+  "id": "m792",
+  "name": "25 mm M792 HEI-T",
+  "kind": "he_frag",
+  "calibre_mm": 25,
+  "muzzle_velocity_mps": 1100,
+  "drag": {
+    "model": "constant",
+    "k": 0.00025
+  },
+  "damage": 80,
+  "penetration_mm": 5,
+  "blast": {
+    "lethal_radius_m": 2,
+    "fragment_radius_m": 8
+  },
+  "sources": [
+    "https://en.wikipedia.org/wiki/25_%C3%97_137_mm",
+    "blast and fragment radii: rough estimates for a 30 g filling"
+  ]
+}

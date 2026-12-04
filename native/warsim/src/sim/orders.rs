@@ -6,6 +6,10 @@
 //! - `hold`: stay and fight from here. `advance`: close on the enemy with the group tactics
 //!   (`group_ai.rs`). Both last until their `until` condition, or for ever without one.
 //! - `roe`: change the rules of engagement, then go straight on to the next task.
+//! - `mount`: walk to the carriers of the group named `into` and get in; done when everyone is in (or
+//!   there are no seats left). `dismount`: carriers in the group stop and let their riders out, and
+//!   riders in the group get out; done when they're all out.
+//! - A group riding in carriers waits with its script until it's out again.
 //!
 //! Any task can end early with `until`: after some seconds, on contact (shooting or being shot at), or once
 //! the group has lost a share of its strength. When a move is the last task, the group holds at the end.
@@ -66,12 +70,27 @@ pub enum Task {
     },
     /// Set rules of engagement (fields left out stay as they are), then go on at once.
     Roe(RoeSettings),
+    /// Get into the carriers of the group named `into` (a scenario force's `name`).
+    Mount {
+        into: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Until>,
+    },
+    /// Carriers stop and let their riders out; riders get out.
+    Dismount {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Until>,
+    },
 }
 
 impl Task {
     fn until(&self) -> Option<Until> {
         match self {
-            Task::Move { until, .. } | Task::Hold { until } | Task::Advance { until } => *until,
+            Task::Move { until, .. }
+            | Task::Hold { until }
+            | Task::Advance { until }
+            | Task::Mount { until, .. }
+            | Task::Dismount { until } => *until,
             Task::Roe(_) => None,
         }
     }
@@ -175,6 +194,13 @@ impl Sim {
         Ok(())
     }
 
+    /// Names a group, so scripts can refer to it (`mount` into it).
+    pub fn set_group_name(&mut self, group: u32, name: &str) {
+        if let Some(g) = self.groups.get_mut(group as usize) {
+            g.name = name.to_string();
+        }
+    }
+
     /// Adds a task to the end of a single unit's own script (it leaves its group's script).
     pub fn queue_task(&mut self, unit: u32, task: Task) -> Result<(), String> {
         task.check()?;
@@ -225,8 +251,18 @@ impl Sim {
         };
         list.iter()
             .map(|m| *m as usize)
-            .filter(|m| self.units[*m].alive && !self.units[*m].detached)
+            .filter(|m| {
+                let u = &self.units[*m];
+                u.alive && !u.detached && u.aboard.is_none()
+            })
             .collect()
+    }
+
+    /// The group named `name` on `team`.
+    fn group_named(&self, name: &str, team: u8) -> Option<usize> {
+        self.groups
+            .iter()
+            .position(|g| g.team == team && !name.is_empty() && g.name == name)
     }
 
     fn spacing(&self, vehicle: bool, formation: Formation) -> f32 {
@@ -332,7 +368,31 @@ impl Sim {
             return;
         }
         let members = self.script_members(g);
+        let riding = self.groups[g]
+            .members
+            .iter()
+            .any(|m| self.units[*m as usize].alive && self.units[*m as usize].aboard.is_some());
+        let front = self.groups[g].script.tasks.front().cloned();
+        if riding
+            && !matches!(
+                front,
+                Some(Task::Mount { .. }) | Some(Task::Dismount { .. })
+            )
+        {
+            return; // wait until everyone is out
+        }
         if members.is_empty() {
+            match front {
+                // Everyone got in.
+                Some(Task::Mount { .. }) if riding => self.groups[g].script.finish(),
+                // Riding: only getting out can happen now.
+                Some(Task::Dismount { .. }) if riding => self.run_dismount(g),
+                _ => {}
+            }
+            return;
+        }
+        if matches!(front, Some(Task::Dismount { .. })) {
+            self.run_dismount(g);
             return;
         }
         // Start the front task (instant ones run straight through).
@@ -362,6 +422,52 @@ impl Sim {
                         self.units[m].order = Order::Advance;
                     }
                 }
+                Task::Mount { ref into, .. } => {
+                    let team = self.groups[g].team;
+                    let carriers: Vec<usize> = self
+                        .group_named(into, team)
+                        .map(|cg| {
+                            self.groups[cg]
+                                .members
+                                .iter()
+                                .map(|m| *m as usize)
+                                .filter(|m| self.seats_free(*m) > 0)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // Fill the carriers in turn, each soldier to the nearest one with a seat left.
+                    let mut seats: Vec<u32> =
+                        carriers.iter().map(|c| self.seats_free(*c)).collect();
+                    for &m in &members {
+                        let p = self.units[m].pos;
+                        let pick = carriers
+                            .iter()
+                            .enumerate()
+                            .filter(|(k, _)| seats[*k] > 0)
+                            .min_by(|a, b| {
+                                let da = (self.units[*a.1].pos[0] - p[0]).powi(2)
+                                    + (self.units[*a.1].pos[2] - p[2]).powi(2);
+                                let db = (self.units[*b.1].pos[0] - p[0]).powi(2)
+                                    + (self.units[*b.1].pos[2] - p[2]).powi(2);
+                                da.total_cmp(&db)
+                            })
+                            .map(|(k, c)| (k, *c));
+                        let u = &mut self.units[m];
+                        u.cover_goal = None;
+                        match pick {
+                            Some((k, c)) => {
+                                seats[k] -= 1;
+                                u.order = Order::Board { carrier: c as u32 };
+                            }
+                            None => u.order = Order::Hold, // no seat for this one
+                        }
+                    }
+                }
+                // Reached straight after an instant task (e.g. `roe`).
+                Task::Dismount { .. } => {
+                    self.run_dismount(g);
+                    return;
+                }
             }
             self.groups[g].script.started = Some(self.time);
         }
@@ -381,6 +487,12 @@ impl Sim {
         {
             done = self.move_formation(g, &members, route, *formation);
         }
+        if matches!(task, Task::Mount { .. }) && !done {
+            // Done when nobody is still walking to a carrier (the rest are in, or had no seat).
+            done = members
+                .iter()
+                .all(|m| !matches!(self.units[*m].order, Order::Board { .. }));
+        }
         if done {
             let last_move = matches!(task, Task::Move { .. });
             self.groups[g].script.finish();
@@ -392,6 +504,46 @@ impl Sim {
                     self.units[m].order = Order::Hold;
                 }
             }
+        }
+    }
+
+    /// A group's `dismount`: its carriers let their riders out and its riders get out.
+    fn run_dismount(&mut self, g: usize) {
+        if self.groups[g].script.started.is_none() {
+            self.groups[g].script.started = Some(self.time);
+        }
+        let all: Vec<usize> = self.groups[g]
+            .members
+            .iter()
+            .map(|m| *m as usize)
+            .filter(|m| self.units[*m].alive && !self.units[*m].detached)
+            .collect();
+        let mut waiting = false;
+        for &m in &all {
+            let (has_riders, unloading, aboard) = {
+                let u = &self.units[m];
+                (!u.riders.is_empty(), u.unloading, u.aboard)
+            };
+            if has_riders {
+                waiting = true;
+                if !unloading {
+                    self.unload(m as u32);
+                }
+            }
+            if let Some(c) = aboard {
+                waiting = true;
+                if !self.units[c as usize].unloading {
+                    self.unload(c);
+                }
+            }
+        }
+        let started = self.groups[g].script.started.unwrap_or(self.time);
+        let task = self.groups[g].script.tasks.front().cloned();
+        let cut = task
+            .and_then(|t| t.until())
+            .is_some_and(|u| self.until_met(g, &all, u, started));
+        if !waiting || cut {
+            self.groups[g].script.finish();
         }
     }
 
@@ -489,8 +641,36 @@ impl Sim {
                 }
                 Task::Hold { .. } => u.order = Order::Hold,
                 Task::Advance { .. } => u.order = Order::Advance,
+                Task::Mount { ref into, .. } => {
+                    let team = u.team;
+                    let target = self.group_named(into, team).and_then(|cg| {
+                        let p = self.units[i].pos;
+                        self.groups[cg]
+                            .members
+                            .iter()
+                            .map(|c| *c as usize)
+                            .filter(|c| self.seats_free(*c) > 0)
+                            .min_by(|a, b| {
+                                let d = |c: usize| {
+                                    (self.units[c].pos[0] - p[0]).powi(2)
+                                        + (self.units[c].pos[2] - p[2]).powi(2)
+                                };
+                                d(*a).total_cmp(&d(*b))
+                            })
+                    });
+                    if let Some(c) = target {
+                        self.units[i].order = Order::Board { carrier: c as u32 };
+                    }
+                }
+                Task::Dismount { .. } => {
+                    if let Some(c) = u.aboard {
+                        self.unload(c);
+                    } else {
+                        self.unload(i as u32);
+                    }
+                }
             }
-            u.script.started = Some(self.time);
+            self.units[i].script.started = Some(self.time);
         }
         let u = &self.units[i];
         let (Some(task), Some(started)) = (u.script.tasks.front().cloned(), u.script.started)
@@ -512,6 +692,13 @@ impl Sim {
                 Some(p) => u.order = Order::MoveTo { x: p[0], z: p[1] },
                 None => done = true,
             }
+        }
+        match task {
+            Task::Mount { .. } => done |= !matches!(self.units[i].order, Order::Board { .. }),
+            Task::Dismount { .. } => {
+                done |= self.units[i].aboard.is_none() && self.units[i].riders.is_empty()
+            }
+            _ => {}
         }
         if done {
             let u = &mut self.units[i];

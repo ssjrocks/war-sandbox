@@ -1,0 +1,105 @@
+{
+  "id": "convoy_ambush",
+  "name": "BTR convoy ambushed",
+  "description": "Three BTR-82As carrying their squads drive south in column along a track. A US platoon lies 150 m to the side, holding fire to 250 m so its AT4s open up with everyone else. Hit, the convoy stops, the squads get out and attack. On open ground the platoon usually knocks out a BTR but breaks under the 30 mm cannons.",
+  "map": {
+    "kind": "flat",
+    "size_m": 3000
+  },
+  "centre": [
+    0,
+    0
+  ],
+  "duration_s": 900,
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        150,
+        0
+      ],
+      "facing_deg": 90,
+      "order": "hold",
+      "roe": {
+        "max_range_m": 250
+      }
+    },
+    {
+      "orbat": "ru_btr_platoon_vehicles",
+      "name": "btrs",
+      "team": 1,
+      "at": [
+        300,
+        -900
+      ],
+      "facing_deg": 180,
+      "roe": {
+        "fire": "return_fire"
+      },
+      "orders": [
+        {
+          "move": {
+            "route": [
+              [
+                300,
+                -700
+              ],
+              [
+                300,
+                900
+              ]
+            ],
+            "formation": "column",
+            "until": "contact"
+          }
+        },
+        {
+          "roe": {
+            "fire": "free"
+          }
+        },
+        {
+          "dismount": {}
+        },
+        {
+          "hold": {}
+        }
+      ]
+    },
+    {
+      "orbat": "ru_btr_platoon_dismounts",
+      "team": 1,
+      "at": [
+        300,
+        -950
+      ],
+      "facing_deg": 180,
+      "mounted_in": "btrs",
+      "orders": [
+        {
+          "advance": {}
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "metric": "red_vehicle_losses",
+      "min": 0.6
+    },
+    {
+      "metric": "red_losses",
+      "min": 8
+    },
+    {
+      "metric": "blue_first_shot",
+      "min": 40,
+      "max": 150
+    },
+    {
+      "metric": "duration",
+      "max": 400
+    }
+  ]
+}

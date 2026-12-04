@@ -28,6 +28,8 @@ pub enum Part {
     Gun,
     Sight,
     Ammo,
+    /// A carrier's troop compartment: spall there wounds the riders.
+    Troops,
 }
 
 /// How a vehicle went out of action (in `Event::Killed`): 1 abandoned, 2 burning, 3 catastrophic.
@@ -66,8 +68,23 @@ pub(super) fn internals(
     hull_h: f32,
     crew: u32,
     stowage: Stowage,
+    passengers: u32,
 ) -> Vec<(Part, [f32; 3])> {
     let [w, h, l] = size;
+    if passengers > 0 {
+        // Troop carriers: engine at the front beside the driver, the riders in the back.
+        let turret_y = (hull_h + (h - hull_h) * 0.4).min(h - 0.2);
+        return vec![
+            (Part::Driver, [-w * 0.25, hull_h * 0.45, -l * 0.35]),
+            (Part::Engine, [w * 0.2, hull_h * 0.5, -l * 0.3]),
+            (Part::Commander, [w * 0.15, turret_y, -l * 0.05]),
+            (Part::Gunner, [-w * 0.15, turret_y - 0.15, -l * 0.07]),
+            (Part::Gun, [0.0, turret_y + 0.1, -l * 0.12]),
+            (Part::Sight, [-w * 0.18, h - 0.15, -l * 0.14]),
+            (Part::Ammo, [0.0, hull_h * 0.45, -l * 0.02]),
+            (Part::Troops, [0.0, hull_h * 0.5, l * 0.25]),
+        ];
+    }
     let turret_y = (hull_h + (h - hull_h) * 0.4).min(h - 0.2);
     let mut parts = vec![
         (Part::Driver, [0.0, hull_h * 0.45, -l * 0.33]),
@@ -102,8 +119,14 @@ fn to_world(pos: [f32; 3], heading: f32, p: [f32; 3]) -> [f32; 3] {
 }
 
 impl Sim {
-    /// A round got through vehicle `u`'s armour at `at`, travelling along `dir` (unit vector).
-    pub(super) fn penetrated(&mut self, u: usize, at: [f32; 3], dir: [f32; 3]) {
+    /// A round got through vehicle `u`'s armour at `at`, travelling along `dir` (unit vector), with
+    /// `overmatch` = penetration / effective armour (≥ 1). The more it exceeds the armour, the wider
+    /// and further the spall: a shaped charge through a carrier's 10 mm side wrecks the inside, a dart
+    /// barely through a tank's front hits only what's on its line.
+    pub(super) fn penetrated(&mut self, u: usize, at: [f32; 3], dir: [f32; 3], overmatch: f32) {
+        let spread = overmatch.max(1.0).ln().min(3.0);
+        let reach = 4.5 + spread;
+        let cone = 0.87 - spread * 0.06;
         let ty = &self.types[self.units[u].ty];
         let stowage = ty.ammo_stowage;
         let (pos, heading) = (self.units[u].pos, self.units[u].heading);
@@ -112,14 +135,15 @@ impl Sim {
             let p = to_world(pos, heading, local);
             let v = [p[0] - at[0], p[1] - at[1], p[2] - at[2]];
             let d = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(0.05);
-            if d > 4.5 {
+            if d > reach {
                 continue;
             }
             let cos = (v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2]) / d;
             let chance = if cos > 0.99 {
                 0.9 // on the penetrator's line
-            } else if cos > 0.87 {
-                0.6 * (1.0 - d / 6.0) // in the spall cone (~30°)
+            } else if cos > cone {
+                // In the spall cone (~30°, up to ~45° with a large overmatch).
+                (0.6 + spread * 0.1) * (1.0 - d / (reach + 1.5))
             } else {
                 continue;
             };
@@ -145,6 +169,7 @@ impl Sim {
                     Part::Gun => st.firepower_kill = true,
                     Part::Sight => st.sensor_factor *= 0.5,
                     Part::Ammo => ammo_hit = true,
+                    Part::Troops => {}
                 }
             }
             let lost = |p: Part| st.crew_lost.contains(&p);
@@ -167,6 +192,13 @@ impl Sim {
             if st.mobility_kill && !was_immobile {
                 self.stats.mobility_kills += 1;
             }
+        }
+        if hit_parts.contains(&Part::Troops) {
+            self.spall_riders(u);
+        }
+        // Fuel sits around the troop compartment in carriers (the BTR's tanks are in it).
+        if hit_parts.contains(&Part::Troops) && self.rng.next_f32() < 0.25 {
+            self.units[u].vehicle.burning = true;
         }
         if hit_parts.contains(&Part::Engine) && self.rng.next_f32() < 0.2 {
             self.units[u].vehicle.burning = true;
@@ -232,6 +264,9 @@ impl Sim {
             how,
         });
         self.casualty(u);
+        if !self.units[u].riders.is_empty() {
+            self.riders_out(u, how);
+        }
     }
 }
 
@@ -263,7 +298,7 @@ mod tests {
             );
             let t = s.spawn(unit, 1, 0.0, 0.0, -FRAC_PI_2).unwrap() as usize;
             s.units[t].mounts.clear();
-            s.penetrated(t, at, dir);
+            s.penetrated(t, at, dir, 1.0);
             let st = &s.units[t].vehicle;
             alive += s.units[t].alive as u32;
             mob += st.mobility_kill as u32;
