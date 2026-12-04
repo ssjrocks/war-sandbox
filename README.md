@@ -4,7 +4,7 @@ An open-source military sandbox: spawn real-world soldiers, vehicles, aircraft a
 real-world maps, then let battles play out. Script every unit's moves, give teams rules of
 engagement and let them fight on their own, or mix the two. Watch from any camera, tweak, replay.
 
-**Status: Phase 2 (real combat model) under way; v0.1.2 adds spotting, smoke, night, real armour and anti-tank weapons.**
+**Status: Phase 2 (real combat model) is done in v0.2.0: platoons manoeuvre and follow rules of engagement. Phase 3 (scenario editor and scripting) is next.**
 A playable sandbox: a NATO and a Russian platoon with two tanks each fight on their own on real terrain, and
 you can add units, give orders, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
 roadmap, [status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
@@ -74,6 +74,38 @@ Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 ## Release notes
 
 Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.2.0 (2026-12-04): squads that manoeuvre
+
+![Bounding overwatch, seen from above: the front half of the US platoon lies 40 m ahead covering while the rear half gets ready to rush past it; the two Abrams follow, and the panel says what the selected platoon is doing](docs/images/v0.2.0_bounding_overwatch.png)
+
+This release finishes Phase 2, the real combat model.
+
+- **Platoons fight as teams.** An advancing group moves as a line abreast. Once shot at, it switches to bounding
+  overwatch: half the platoon runs to a line 40 m past the lead while the other half lies prone and covers it, then
+  they swap. Close to the enemy, the group charges if the enemy is shaken or pinned down, and stops to fight it out
+  if not. It keeps closing on an enemy nobody can see yet, behind a crest for instance.
+- **Smarter targets.** Units go for what matters first: tanks (with a weapon that can hurt them), whoever is
+  shooting at them, machine gunners and anti-tank teams. Soldiers lying flat or pinned down come last.
+- **Rules of engagement.** Select units and set them in the panel at the bottom left:
+  - Fire: at will, tight (only enemies made out as hostile), return fire, or hold.
+  - A range limit (500 m, 300 m or 150 m).
+  - When to pull back (at 50 % or 25 % losses): the group falls back in good order, still shooting.
+
+  Rules set for a side apply to its groups and units unless overridden. A range limit never stops a unit shooting
+  back at someone already shooting at it. An ambush told to hold fire to 200 m stays hidden until the enemy walks
+  into it.
+- **The panel says what the selection is doing**: advancing in line, bounding forward, covering the bound,
+  assaulting, firing, pinned down, pulling back or running.
+- What this means in battle: one platoon attacking another across a kilometre of open ground now fails, as it
+  should at even odds, because the movers are seen at once and the defenders lying in the grass aren't. Add two tanks
+  and the same attack wins.
+- Known limits:
+  - Bounds go straight at the enemy; they don't yet use dips and crests for cover.
+  - Machine guns aren't kept back as the base of fire.
+  - Tanks and infantry advance side by side but don't coordinate.
+  - There are still no buildings or forest to fight through.
+  - The demo battle now leans to Red (about two in three).
 
 ### v0.1.2 (2026-12-04): eyes and armour
 
