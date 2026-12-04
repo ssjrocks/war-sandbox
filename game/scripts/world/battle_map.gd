@@ -23,7 +23,11 @@ static func load_data(map_name: String) -> Dictionary:
 	var h := FileAccess.get_file_as_bytes(dir + "/heights.f32").to_float32_array()
 	if h.size() != int(parsed["width"]) * int(parsed["depth"]):
 		return {}
-	return {"meta": parsed, "heights": h}
+	var out := {"meta": parsed, "heights": h}
+	# Woods and buildings for the simulation (mapforge's obstacles.u8), when the map has them.
+	if FileAccess.file_exists(dir + "/obstacles.u8"):
+		out["obstacles"] = FileAccess.get_file_as_bytes(dir + "/obstacles.u8")
+	return out
 
 
 func build(map_name: String, data: Dictionary) -> void:

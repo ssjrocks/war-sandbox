@@ -21,6 +21,8 @@ pub const GRAVITY: f32 = 9.81;
 const NO_TARGET: u32 = u32::MAX;
 /// Armour facing struck (0 front, 1 side, 2 rear/top) and its outward normal in world space.
 type Face = (u8, [f32; 3]);
+/// Chance per metre that a round flying below a wood's canopy hits a trunk or branch.
+const TRUNK_PER_M: f32 = 0.01;
 /// How many nearest enemies a mount checks line of sight to when looking for a target.
 const TARGET_CANDIDATES: usize = 4;
 
@@ -125,6 +127,8 @@ pub struct Stats {
     pub penetrations: u64,
     pub non_penetrations: u64,
     pub ground_impacts: u64,
+    /// Rounds stopped by a building or a tree.
+    pub obstacle_hits: u64,
     pub expired: u64,
     pub los_checks: u64,
 }
@@ -683,6 +687,10 @@ impl Sim {
     }
     pub fn type_by_id(&self, id: &str) -> Option<usize> {
         self.type_index.get(id).copied()
+    }
+    /// The ground, to add what stands on it (`Heightfield::set_obstacles`).
+    pub fn terrain_mut(&mut self) -> &mut Heightfield {
+        &mut self.terrain
     }
     pub fn weapon_types(&self) -> &[WeaponType] {
         &self.weapons
@@ -1757,8 +1765,23 @@ impl Sim {
                     remove = true;
                     break;
                 }
-                if np[1] < self.terrain.height_at(np[0], np[2]) {
-                    self.stats.ground_impacts += 1;
+                // Buildings stop rounds; below a wood's canopy each metre can end on a trunk.
+                let struck = match self.terrain.obstacle_at(np[0], np[2]) {
+                    (crate::Obstacle::Building, top) if np[1] < top => true,
+                    (crate::Obstacle::Woods, top) if np[1] < top => {
+                        let seg = ((np[0] - p[0]).powi(2)
+                            + (np[1] - p[1]).powi(2)
+                            + (np[2] - p[2]).powi(2))
+                        .sqrt();
+                        self.rng.next_f32() < seg * TRUNK_PER_M
+                    }
+                    _ => false,
+                };
+                if struck {
+                    self.stats.obstacle_hits += 1;
+                }
+                if struck || np[1] < self.terrain.height_at(np[0], np[2]) {
+                    self.stats.ground_impacts += (!struck) as u64;
                     self.events.push(Event::Impact {
                         pos: np,
                         kind: ImpactKind::Ground,

@@ -627,6 +627,19 @@ impl WarSim {
             .collect()
     }
 
+    /// What stands on the ground, one byte per height sample (mapforge's obstacles.u8): woods and
+    /// buildings for line of sight and rounds. Returns a problem, or "".
+    #[func]
+    fn set_obstacles(&mut self, data: PackedByteArray) -> GString {
+        let Some(sim) = self.sim.as_mut() else {
+            return "no world".into();
+        };
+        match sim.terrain_mut().set_obstacles(data.as_slice().to_vec()) {
+            Ok(()) => GString::new(),
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
     /// Editor: takes units (and their riders) out of the battle, leaving no casualty or wreck.
     #[func]
     fn remove_units(&mut self, ids: PackedInt32Array) {
@@ -1432,6 +1445,7 @@ impl WarSim {
         d.set("penetrations", st.penetrations as i64);
         d.set("non_penetrations", st.non_penetrations as i64);
         d.set("ground_impacts", st.ground_impacts as i64);
+        d.set("obstacle_hits", st.obstacle_hits as i64);
         d.set("los_checks", st.los_checks as i64);
         d.set("projectiles", sim.projectile_positions().len() as i64);
         d.set("last_step_usec", self.last_step_usec);

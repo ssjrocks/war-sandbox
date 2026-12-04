@@ -166,3 +166,82 @@ fn tank_guns_hit_most_but_not_all_first_rounds_at_3_km() {
         "first-round hits at 3 km: {share:.2}"
     );
 }
+
+/// Woods 20 m tall from x = 100 to 160 across the whole map, and a 10 m building at x = 300.
+fn wooded(seed: u64) -> Sim {
+    let cat = Catalogue::load_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/data/catalogue"),
+    )
+    .unwrap();
+    let mut h = Heightfield::flat(1001, 1001, 2.0, 0.0);
+    let mut o = vec![0u8; 1001 * 1001];
+    for iz in 0..1001 {
+        for ix in 0..1001 {
+            let x = ix as f32 * 2.0 - 1000.0;
+            if (100.0..=160.0).contains(&x) {
+                o[iz * 1001 + ix] = (1 << 6) | 20;
+            } else if (300.0..=310.0).contains(&x) {
+                o[iz * 1001 + ix] = (2 << 6) | 10;
+            }
+        }
+    }
+    h.set_obstacles(o).unwrap();
+    Sim::new(SimConfig::default(), h, cat, seed)
+}
+
+/// Seconds until an observer 200 m west spots a still rifleman at `x` (60 if never).
+fn seconds_to_spot(seed: u64, x: f32) -> f32 {
+    let mut s = wooded(seed);
+    let obs = s
+        .spawn("us_rifleman", 0, x - 200.0, 0.0, -FRAC_PI_2)
+        .unwrap();
+    let tgt = s.spawn("ru_rifleman", 1, x, 0.0, FRAC_PI_2).unwrap();
+    hold_fire(&mut s, obs);
+    hold_fire(&mut s, tgt);
+    for k in 0..(60.0 / 0.05) as usize {
+        s.step();
+        if s.units()[obs as usize].known.iter().any(|c| c.unit == tgt) {
+            return k as f32 * 0.05;
+        }
+    }
+    60.0
+}
+
+#[test]
+fn a_soldier_in_the_woods_is_spotted_far_later_than_one_in_the_open() {
+    // 10 m inside the wood (a third of what blocks the view): seen at under half the rate.
+    let (mut open_t, mut wood_t) = (0.0, 0.0);
+    for seed in 0..20 {
+        open_t += seconds_to_spot(seed, 0.0);
+        wood_t += seconds_to_spot(seed, 110.0);
+    }
+    assert!(
+        wood_t > open_t * 1.5,
+        "woods hide: {wood_t:.0} s vs {open_t:.0} s in the open (20 runs)"
+    );
+    // 50 m in: never.
+    assert_eq!(seconds_to_spot(1, 150.0), 60.0);
+}
+
+#[test]
+fn rounds_stop_on_a_building() {
+    let mut s = wooded(3);
+    let shooter = s
+        .spawn("us_machine_gunner", 0, 250.0, 0.0, -FRAC_PI_2)
+        .unwrap();
+    // Twenty rounds at chest height straight at the 10 m building at x = 300.
+    for k in 0..20 {
+        s.spawn_projectile(
+            [280.0, 1.5, k as f32 - 10.0],
+            [900.0, 0.0, 0.0],
+            0,
+            0,
+            0,
+            shooter,
+        );
+    }
+    for _ in 0..20 {
+        s.step();
+    }
+    assert_eq!(s.stats().obstacle_hits, 20, "{:?}", s.stats());
+}

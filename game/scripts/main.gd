@@ -210,6 +210,10 @@ func _new_sim(data: Dictionary) -> RefCounted:
 	var meta: Dictionary = data["meta"]
 	s.create_world(data["heights"], int(meta["width"]), int(meta["depth"]), float(meta["cell_m"]),
 		float(meta["origin_x"]), float(meta["origin_z"]), 1)
+	if data.has("obstacles"):
+		var problem: String = s.set_obstacles(data["obstacles"])
+		if problem != "":
+			push_error("obstacles: " + problem)
 	tick_s = s.tick_seconds()
 	return s
 
@@ -520,7 +524,7 @@ func _smoke_test() -> void:
 	s.step(1200)  # 60 s
 	var st: Dictionary = s.stats()
 	var ok: bool = st["shots"] > 0 and st["hits"] > 0
-	print("SMOKE %s warsim=%s game=%s os=%s map=%s units=%d types=%d ticks=%d shots=%d hits=%d kills=%d pens=%d" % [
+	print("SMOKE %s warsim=%s game=%s os=%s map=%s units=%d types=%d ticks=%d shots=%d hits=%d kills=%d pens=%d obstacle_hits=%d" % [
 		"OK" if ok else "FAIL", s.version(), App.version, OS.get_name(), DEFAULT_MAP, s.unit_count(),
-		s.type_count(), st["ticks"], st["shots"], st["hits"], st["kills"], st["penetrations"]])
+		s.type_count(), st["ticks"], st["shots"], st["hits"], st["kills"], st["penetrations"], st["obstacle_hits"]])
 	get_tree().quit(0 if ok else 1)
