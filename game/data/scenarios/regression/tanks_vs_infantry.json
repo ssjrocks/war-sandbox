@@ -42,7 +42,7 @@
     },
     {
       "metric": "red_win_share",
-      "min": 0.9
+      "min": 0.6
     }
   ]
 }

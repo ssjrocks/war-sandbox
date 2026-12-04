@@ -38,11 +38,16 @@
   "expect": [
     {
       "metric": "blue_win_share",
-      "min": 0.7
+      "min": 0.3,
+      "max": 0.95
+    },
+    {
+      "metric": "blue_vehicle_losses",
+      "min": 0.3
     },
     {
       "metric": "red_losses",
-      "min": 1.5
+      "min": 1
     },
     {
       "metric": "red_first_shot",

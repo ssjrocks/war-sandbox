@@ -135,3 +135,34 @@ fn tow_2b_kills_a_t90m_through_the_roof_from_the_front() {
     assert!(fired >= 1 && hits >= 1, "{fired} fired, {hits} hit");
     assert!(s.stats().penetrations >= 1, "{:?}", s.stats());
 }
+
+#[test]
+fn tank_guns_hit_most_but_not_all_first_rounds_at_3_km() {
+    // An Abrams' first round at a T-90M head-on and still at 3 km, over 40 seeds: modern fire control
+    // against a tank-sized target is quoted at roughly 50-90 % there; with dispersion alone it was
+    // nearly certain.
+    let mut hits = 0;
+    let n = 40;
+    for seed in 0..n {
+        let mut s = sim(100 + seed);
+        let m1 = s.spawn("m1a2_sepv3", 0, 0.0, 0.0, -FRAC_PI_2).unwrap();
+        let t90 = s.spawn("t_90m", 1, 3000.0, 0.0, FRAC_PI_2).unwrap();
+        hold_fire(&mut s, t90);
+        let _ = m1;
+        'run: for _ in 0..(30.0 / 0.05) as usize {
+            s.step();
+            for e in s.take_events() {
+                if let Event::Impact { kind, .. } = e {
+                    hits += (kind != crate::ImpactKind::Ground) as u32;
+                    break 'run;
+                }
+            }
+        }
+    }
+    let share = hits as f32 / n as f32;
+    eprintln!("first-round hits at 3 km: {share:.2}");
+    assert!(
+        (0.5..=0.92).contains(&share),
+        "first-round hits at 3 km: {share:.2}"
+    );
+}

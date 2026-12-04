@@ -53,6 +53,9 @@ pub struct SimConfig {
     pub grid_cell: f32,
     /// A soldier's aiming error in combat (radians), on top of the weapon's own dispersion.
     pub infantry_aim_error: f32,
+    /// One-sigma error of a vehicle's fire control on top of its gun's dispersion, radians:
+    /// ranging, cant, crosswind, boresight and ammunition temperature (1.5x on the move).
+    pub vehicle_aim_error: f32,
     /// Seconds an advancing soldier stays down after losing sight of his target.
     pub stay_down: f32,
     /// How close advancing units that see nothing go to the nearest enemy (metres).
@@ -74,6 +77,7 @@ impl Default for SimConfig {
             projectile_ttl: 5.0,
             grid_cell: 100.0,
             infantry_aim_error: 0.004,
+            vehicle_aim_error: 0.00035,
             stay_down: 6.0,
             standoff_vehicle: 30.0,
             standoff_foot: 25.0,
@@ -1438,7 +1442,8 @@ impl Sim {
         let (_, drop, _) = a.aim.at(range);
         // Soldiers add their own aiming error, more on the move; vehicle guns are stabilised.
         let err = if ty.vehicle {
-            w.dispersion
+            let moving = if self.units[shooter].moving { 1.5 } else { 1.0 };
+            w.dispersion.hypot(self.cfg.vehicle_aim_error) * moving
         } else {
             let u = &self.units[shooter];
             let mut e = w.dispersion.hypot(self.cfg.infantry_aim_error);
@@ -2069,6 +2074,7 @@ mod tests {
             });
             let cfg = SimConfig {
                 infantry_aim_error: 0.0,
+                vehicle_aim_error: 0.00035,
                 ..SimConfig::default()
             };
             let mut s = Sim::new(cfg, terrain, real_catalogue(), 5);

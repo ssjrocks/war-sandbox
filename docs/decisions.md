@@ -2,6 +2,24 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 1d, fire-control error for vehicle guns
+
+Code: `SimConfig::vehicle_aim_error` (0.35 mrad) in `native/warsim/src/sim/mod.rs`; test
+`tank_guns_hit_most_but_not_all_first_rounds_at_3_km`.
+- **Model**: every vehicle shot gets a one-sigma error of 0.35 mrad on top of its gun's dispersion. It stands for
+  ranging, cant, crosswind, boresight and ammunition temperature, and is 1.5x on the move. Before, dispersion alone
+  (0.15 mrad for the 120/125 mm guns) gave nearly every first round a hit at 3 km.
+- **Calibration**: an Abrams' first round at a T-90M head-on at 3 km now hits 77 % of the time over 40 seeds
+  (95 % before). Published figures for modern fire control against a tank-sized target at that range are roughly
+  50-90 %. A side-on tank is a bigger target and is hit more often.
+- **Effect**:
+  - Bradleys against T-90Ms: 40 % Bradley wins (was 5 %), 1.2 tanks lost per run.
+  - Abrams against Kornet teams: 40/50 with 10 % draws (was 100/0).
+  - The tank duel stays near even (40/60).
+  - Two T-90Ms against a platoon beyond anti-tank range now time out a quarter of the time, because their guns
+    take longer to find soldiers at range (expected ≥ 60 % instead of ≥ 90 %).
+  - The demo leans 20/80 to Red.
+
 ## 2026-12-04: Phase 3 step 1c, guided missiles
 
 Code: `steer_missile` / `over_target` in `native/warsim/src/sim/mod.rs`, tests in `sim/missile_tests.rs`; catalogue
@@ -26,9 +44,7 @@ Code: `steer_missile` / `over_target` in `native/warsim/src/sim/mod.rs`, tests i
     weakness of command guidance.
   - `bradleys_vs_tanks`: four Bradleys hold against two T-90Ms. A TOW at 3 km takes 15 s; the tanks' darts take
     2 s, so Red wins 95 %, with TOWs killing 0.6 tanks per run.
-- **Known issue**: tank guns hit nearly every time at 2-3 km (4 hits from 4 shots in the duel). Dispersion is only
-  0.15 mrad and fire control knows the exact range. A fire-control error model (ranging, cant, crosswind) should
-  bring first-round hits at 3 km nearer the 50-70 % usually quoted.
+- **Known issue** (fixed in step 1d): tank guns hit nearly every time at 2-3 km.
 
 ## 2026-12-04: Phase 3 step 1b, troop carriers
 
