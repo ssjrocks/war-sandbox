@@ -21,6 +21,9 @@ The Copernicus DEM is a surface model: forest canopy and roofs are part of its "
            wider, WorldCover water), 4 wetland (OSM wetland, WorldCover wetland). Roads and tracks
            win over water (bridges) and wetland (causeways); footpaths count as open ground. Woods
            and trees are cleared off roads and tracks, so a forest road is an open lane.
+  water    a "level" (metres) on each OSM water area in features.json, for the game's water surfaces:
+           the bare ground's 80th percentile inside it plus 0.15 m, but no higher than the lowest point of
+           its shore plus 0.25 m, so no water floats above dry land.
   trees    trees.f32: one tree about every --tree-spacing metres (jittered) on WorldCover tree cells
            where the canopy is over 3 m, as float32 (x, z, height) triples; height from the canopy.
   colour   colour.png: an RGBA tint per height sample for the terrain (Terrain3D's colour map: RGB
@@ -175,6 +178,20 @@ def main() -> None:
     going[track] = 2
     going[road] = 1
     going.tofile(map_dir / "going.u8")
+
+    # Water levels for the game's water surfaces.
+    gi = lambda x, z: ground[min(max(int(round((z - meta["origin_z"]) / cell)), 0), n - 1),
+                             min(max(int(round((x - meta["origin_x"]) / cell)), 0), n - 1)]
+    for w in feats["water"]:
+        if len(w["points"]) < 4:
+            continue
+        inside = rasterize([({"type": "Polygon", "coordinates": [w["points"]]}, 1)], out_shape=(n, n),
+                           transform=tf, all_touched=False, dtype=np.uint8).astype(bool)
+        shore = np.array([gi(p[0], p[1]) for p in w["points"]])
+        cap = float(shore.min()) + 0.25
+        level = float(np.percentile(ground[inside], 80)) + 0.15 if inside.any() else cap
+        w["level"] = round(min(level, cap), 2)
+    (map_dir / "features.json").write_text(json.dumps(feats, separators=(",", ":")) + "\n")
     lane = road | track
 
     # Trees: a jittered grid over tree cells with a real canopy; height from the canopy (the DEM's 30 m
