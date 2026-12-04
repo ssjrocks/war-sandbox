@@ -9,12 +9,12 @@
   "origin_x": -2048.0,
   "origin_z": -2048.0,
   "height_min": 116.47731018066406,
-  "height_max": 173.0554962158203,
-  "height_mean": 137.8719482421875,
+  "height_max": 150.30455017089844,
+  "height_mean": 135.74508666992188,
   "missing_samples": 0,
   "crs": "+proj=tmerc +lat_0=54.1067 +lon_0=23.3456 +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs=True",
   "vertical_datum": "EGM2008 (Copernicus DEM)",
-  "surface": "DSM: includes forest canopy and buildings",
+  "surface": "DTM: forest canopy and buildings taken off by mapforge's ground.py (canopy.u8 holds what was)",
   "sources": [
     "Copernicus_DSM_COG_10_N54_00_E023_00_DEM.tif"
   ],
@@ -24,7 +24,7 @@
     {
       "x": -2.0,
       "z": -2.0,
-      "h": 140.0675506591797
+      "h": 140.00489807128906
     },
     {
       "x": -1026.0,
@@ -34,7 +34,7 @@
     {
       "x": 1022.0,
       "z": -1026.0,
-      "h": 136.3314208984375
+      "h": 135.15773010253906
     },
     {
       "x": -1026.0,
@@ -49,7 +49,7 @@
     {
       "x": 1636.0,
       "z": -1640.0,
-      "h": 161.00318908691406
+      "h": 137.64157104492188
     }
   ],
   "landcover": {
@@ -101,5 +101,26 @@
   "attribution_more": [
     "Land cover: \u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, licensed CC BY 4.0",
     "Map features: \u00a9 OpenStreetMap contributors, available under the Open Database Licence (ODbL 1.0), https://www.openstreetmap.org/copyright"
-  ]
+  ],
+  "canopy": {
+    "file": "canopy.u8",
+    "scale_m": 0.25,
+    "note": "surface minus ground, quarter metres"
+  },
+  "colour": {
+    "file": "colour.png",
+    "note": "Terrain3D colour map: RGB tint (grass white), alpha 0.5"
+  },
+  "ground_stats": {
+    "not_ground_share": 0.307,
+    "canopy_mean_trees_m": 9.2,
+    "canopy_mean_buildings_m": 0.3,
+    "canopy_mean_open_m": 0.0
+  },
+  "trees": {
+    "file": "trees.f32",
+    "count": 44236,
+    "spacing_m": 7.0,
+    "note": "float32 x, z, height (metres) per tree"
+  }
 }

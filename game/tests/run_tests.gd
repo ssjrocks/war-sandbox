@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_test_crash_dump_godot47()
 	_test_update_signature()
 	_test_expected_sha256()
+	_test_map_dressing()
 	print("TESTS OK %d" % _count if _failures == 0 else "TESTS FAILED %d of %d" % [_failures, _count])
 	quit(0 if _failures == 0 else 1)
 
@@ -118,3 +119,39 @@ Load address: 400000
 
 func _test_no_crash_dump() -> void:
 	_check(AppReportsScript.parse_crash_dump("normal log\nERROR: something\n").is_empty(), "no dump in normal log")
+
+
+## Trees and buildings for the bundled map: everything in its lists is placed, on the ground.
+func _test_map_dressing() -> void:
+	var data := BattleMap.load_data("suwalki_4km")
+	if data.is_empty():
+		_check(false, "map suwalki_4km loads")
+		return
+	var meta: Dictionary = data["meta"]
+	var d := MapDressing.new()
+	d.build(BattleMap.MAPS + "suwalki_4km", meta, data["heights"])
+	_check(d.tree_count == int(meta["trees"]["count"]) and d.tree_count > 10000,
+		"every tree placed (%d of %d)" % [d.tree_count, int(meta["trees"]["count"])])
+	var feats: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BattleMap.MAPS + "suwalki_4km/features.json"))
+	var footprints := 0
+	for b in feats["buildings"]:
+		footprints += int((b["points"] as Array).size() >= 4)
+	_check(d.building_count == footprints and d.building_count > 2000,
+		"every footprint built (%d of %d)" % [d.building_count, footprints])
+	var w := int(meta["width"])
+	var cell := float(meta["cell_m"])
+	var x := float(meta["origin_x"]) + 100.0 * cell
+	var z := float(meta["origin_z"]) + 200.0 * cell
+	_check(is_equal_approx(d.ground(x, z), (data["heights"] as PackedFloat32Array)[200 * w + 100]),
+		"ground() reads the height grid")
+	# A building's walls start at or below the ground under every corner (no gap on a slope).
+	var b0: Dictionary = feats["buildings"][0]
+	var lowest := INF
+	for p in b0["points"]:
+		lowest = minf(lowest, d.ground(float(p[0]), float(p[1])))
+	var meshes := d.find_children("*", "MeshInstance3D", false, false)
+	var bottom := INF
+	for m in meshes:
+		bottom = minf(bottom, (m as MeshInstance3D).get_aabb().position.y)
+	_check(bottom <= lowest, "buildings sink into the ground, not float (%.1f <= %.1f)" % [bottom, lowest])
+	d.free()

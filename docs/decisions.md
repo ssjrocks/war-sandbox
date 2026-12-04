@@ -2,6 +2,57 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 4 step 2b, trees and buildings
+
+Code: `game/scripts/world/map_dressing.gd`; the tree list in `tools/mapforge/ground.py`.
+- **Trees**: mapforge places one about every 7 m, jittered, on WorldCover tree cells where the canopy is over 3 m.
+  Each is 85-125 % of the local canopy height, 4-32 m. They go in `trees.f32` (x, z, height), and the map's
+  `meta.json` counts them: 44,236 on suwalki_4km.
+  - Making the list in numpy keeps a million-cell loop out of the game's load.
+  - In the game, about two in three are cone conifers and the rest round broadleaves, all low-poly stand-ins.
+    They're shaded by instance colour, in one MultiMesh per kind per 512 m tile, and fade out beyond 1.8 km.
+- **Buildings**: every OSM footprint (2,198) is extruded from 0.3 m below the lowest ground under its corners to
+  its height. Walls get outward normals from the outline's winding, and the roof is flat (triangulated outline),
+  in plaster and roof colours. One mesh per 512 m tile, drawn to 4 km.
+- **Cost**: building everything takes about 100 ms at load. GPU time per frame on this RTX 5080, from the
+  viewport's own measurement:
+  - looking into the forest: 2.53 ms (1.23 ms without dressing);
+  - over the town: 1.65 ms (1.46 ms without).
+  - Weaker cards may need fewer trees; `--no-dressing` leaves them out for comparison.
+- **Benchmarks** now report `gpu_ms_avg` / `gpu_ms_p99`. Under Xvfb the frame rate is held near 33 FPS by copying
+  each frame to the virtual screen, so only the GPU time says anything there.
+- **Found in screenshots**:
+  - Vertex colours are read as linear unless the material says sRGB; the trees came out mint green.
+  - Packed arrays are values in GDScript; appending through a dictionary of them placed no trees at all.
+- **Not yet**: road and water meshes (both are only painted on the ground), walls and fences, power lines,
+  bridges, pitched roofs, and units walking through buildings (the sim doesn't know them yet: step 3).
+
+## 2026-12-04: Phase 4 step 2a, bare ground and a ground colour map
+
+Code: `tools/mapforge/ground.py`; colour maps in `game/tools/import_heightmap.gd`.
+- **Why**: the Copernicus DEM is a surface model, so forest canopy and roofs were part of the "ground". Woods stood
+  as flat-topped mesas, and trees and buildings placed on top would float.
+- **Bare ground**:
+  - Cells that aren't ground are WorldCover trees, OSM woods and OSM building footprints, widened by 4 m to catch
+    canopy edges: 31 % of suwalki_4km.
+  - They're filled from the open ground around them with a pull-push pyramid, relaxed at every level so the coarse
+    cells don't show as steps, then smoothed. The result is never above the surface it came from.
+  - The first version relaxed only at the end; it left flat square blocks under the big forest.
+  - The original surface stays in `build/cache/dsm/`, so the step can run again. `meta.json`'s check points now
+    give the ground's height (the terrain import compares against them).
+- **Canopy**: `canopy.u8` keeps what was taken off, in quarter metres: 9.2 m on average under trees, up to 37 m. It's
+  for line of sight through woods (step 3).
+  - Single houses barely show in a 30 m model (0.3 m on average), so buildings will need their own footprints and
+    heights.
+- **Colour map**: `colour.png`, one RGBA tint per height sample, becomes Terrain3D's colour map at import.
+  - Grass is white (the texture's own look). Fields are yellower, forest floor darker, built-up greyer and water
+    blue.
+  - Paved and dirt roads and water are drawn on top, with a little grain.
+  - The in-game credits now name WorldCover and OpenStreetMap, and the manifest lists the new files with their
+    sources.
+- **Effect on battles**: the demo is fought on open ground and stays within its ranges. Until the sim knows woods
+  (step 3), canopy no longer blocks line of sight.
+
 ## 2026-12-04: Phase 4 step 1, mapforge land cover and OpenStreetMap features
 
 Code: `tools/mapforge/map_features.py`, preview and check `preview_features.py`, offline tests `test_map_features.py`.
