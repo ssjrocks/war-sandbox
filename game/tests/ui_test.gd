@@ -241,10 +241,10 @@ func _run() -> void:
 	if main.opts.has("ui-shots"):
 		# A look at the carriers' stand-ins (only when saving screenshots).
 		sim.spawn_unit("btr_82a", 0, spot + Vector3(-60, 0, -75), 0.0)
-		var saved := cam.global_transform
 		cam.look_from(spot + Vector3(-70, 0, -65), deg_to_rad(-35.0), deg_to_rad(20.0), 28.0)
 		await _shot("carriers")
-		cam.global_transform = saved
+		cam.look_from(spot, 0.0, deg_to_rad(60.0), 260.0)  # back to the test's view
+		await _frames(3)
 	await _frames(2)
 	_check(ui._activity.text.contains("1 of 6 seats"), "panel shows the seats (%s)" % ui._activity.text)
 	await _key(KEY_U)
@@ -259,6 +259,7 @@ func _run() -> void:
 	_check(ui._inspector.visible and ui._inspector_text.text.contains("M1A2"),
 		"the inspector shows the tank (%s)" % ui._inspector_text.text.get_slice("\n", 0))
 	_check(ui._inspector_text.text.contains("m829a4"), "with its rounds left")
+	await _shot("inspector")
 	var n0: int = sim.alive_count(0)
 	await _key(KEY_DELETE)
 	_check(sim.alive_count(0) == n0 - 2, "Delete removes the selection")
@@ -285,6 +286,7 @@ func _run() -> void:
 		pts.append(_screen(spot.x - 100.0 + 40.0 * k, spot.z - 60.0 - 20.0 * k))
 	await _drag_path(pts, MOUSE_BUTTON_RIGHT)
 	_check(sim.unit_route(tanks[0]).size() >= 3, "right-drag draws a route (%d points)" % sim.unit_route(tanks[0]).size())
+	await _shot("drawn_route")
 	ui._list.item_clicked.emit(_palette_index(ui, "us_rifleman"), Vector2.ZERO, MOUSE_BUTTON_LEFT)
 	await _frames(2)
 	var count0: int = sim.unit_count()
@@ -329,6 +331,7 @@ func _run() -> void:
 	await _frames(2)
 	_check(ui._message.text == "Enemy armour seen", "the trigger's message shows (%s)" % ui._message.text)
 	_check(ui._timeline.text.ends_with("Contact report"), "and goes on the timeline (%s)" % ui._timeline.text)
+	await _shot("trigger_message")
 	_check(not ui._outcome.visible, "no result yet")
 
 	# Sounds: shots queue up and start once their sound reaches the camera (game time runs again).
