@@ -15,8 +15,8 @@ built in-game, saved and reloaded.
 | 1c. Guided missiles (TOW-2B, Kornet) and the Bradley's TOW | Done (command guidance, top attack); `tanks_vs_kornets`, `bradleys_vs_tanks` |
 | 1d. Fire-control errors for vehicle guns (first-round hits at range) | Done: 0.35 mrad, 77 % first-round hits at 3 km |
 | 2. Triggers, actions and flags; a timeline UI | Done (`sim/triggers.rs`); messages, timeline strip, result banner; `triggered_ambush` |
-| 3. Mixed mode ("scripted, then automatic"; "strict") | Next |
-| 4. Scenario save/load in the game; ORBAT templates (section, platoon, company) for both sides | |
+| 3. Mixed mode ("scripted, then automatic"; "strict") | Done: force `after_orders` (hold / advance) and `strict` |
+| 4. Scenario save/load in the game; ORBAT templates (section, platoon, company) for both sides | Next |
 | 5. Editor UX: drag-place, rotate, copy/paste, undo/redo, area painting, route drawing, unit inspector | |
 | 6. Spectator v1: follow and orbit cameras, free camera, slow motion, info overlays | |
 | 7. Release v0.3.0 (v0.2.x releases along the way) | |

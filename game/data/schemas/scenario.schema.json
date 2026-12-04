@@ -201,6 +201,21 @@
         }
       ]
     },
+    "AfterOrders": {
+      "description": "What a group does when its script runs out (\"scripted, then automatic\").",
+      "oneOf": [
+        {
+          "description": "Stay and fight where the script left it.",
+          "type": "string",
+          "const": "hold"
+        },
+        {
+          "description": "Hand over to the group tactics: close on the enemy.",
+          "type": "string",
+          "const": "advance"
+        }
+      ]
+    },
     "Condition": {
       "description": "What a trigger waits for.",
       "oneOf": [
@@ -429,6 +444,10 @@
       "description": "A formation from the catalogue (`orbat`) or a single unit (`unit`), placed and given an order.",
       "type": "object",
       "properties": {
+        "after_orders": {
+          "description": "What it does when its `orders` run out: hold where it is, or advance with the group tactics.",
+          "$ref": "#/$defs/AfterOrders"
+        },
         "at": {
           "description": "Centre of the formation (map metres).",
           "type": "array",
@@ -489,6 +508,10 @@
               "type": "null"
             }
           ]
+        },
+        "strict": {
+          "description": "Follow the orders exactly: no stopping when pinned, no cover, no breaking or pulling back\n(it still fires as its rules allow).",
+          "type": "boolean"
         },
         "team": {
           "description": "0 = blue, 1 = red.",

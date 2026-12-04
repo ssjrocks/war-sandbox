@@ -21,6 +21,17 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+/// What a group does when its script runs out ("scripted, then automatic").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AfterOrders {
+    /// Stay and fight where the script left it.
+    #[default]
+    Hold,
+    /// Hand over to the group tactics: close on the enemy.
+    Advance,
+}
+
 /// How a group lines up on the move.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -194,6 +205,15 @@ impl Sim {
             u.script = Script::default();
         }
         Ok(())
+    }
+
+    /// How a group follows its script: `strict` (no stopping when pinned, no cover, no breaking or
+    /// pulling back) and what it does once the script runs out.
+    pub fn set_group_mode(&mut self, group: u32, strict: bool, after: AfterOrders) {
+        if let Some(g) = self.groups.get_mut(group as usize) {
+            g.strict = strict;
+            g.after_orders = after;
+        }
     }
 
     /// Names a group, so scripts can refer to it (`mount` into it).
@@ -499,12 +519,21 @@ impl Sim {
         if done {
             let last_move = matches!(task, Task::Move { .. });
             self.groups[g].script.finish();
+            let ended = self.groups[g].script.is_empty();
+            let after = self.groups[g].after_orders;
             for &m in &members {
                 self.units[m].plan_goal = None;
-                if self.groups[g].script.is_empty()
-                    && (last_move || self.units[m].order == Order::FollowGroup)
-                {
-                    self.units[m].order = Order::Hold;
+                if !ended {
+                    continue;
+                }
+                match after {
+                    // Scripted, then automatic: the group tactics take over.
+                    AfterOrders::Advance => self.units[m].order = Order::Advance,
+                    AfterOrders::Hold => {
+                        if last_move || self.units[m].order == Order::FollowGroup {
+                            self.units[m].order = Order::Hold;
+                        }
+                    }
                 }
             }
         }
@@ -911,5 +940,88 @@ mod tests {
         );
         assert_eq!(s.units()[u as usize].order, Order::Hold);
         assert!(s.units()[u as usize].script.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod mixed_tests {
+    use crate::catalogue::Catalogue;
+    use crate::scenario::Scenario;
+    use crate::sim::{Morale, Order};
+    use crate::{Heightfield, Sim, SimConfig};
+    use std::path::Path;
+
+    fn run(json: &str, secs: f32, seed: u64) -> (Sim, Vec<u32>) {
+        let cat = Catalogue::load_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/data/catalogue"),
+        )
+        .unwrap();
+        let sc = Scenario::from_json(json).unwrap();
+        let mut s = Sim::new(
+            SimConfig::default(),
+            Heightfield::flat(1501, 1501, 2.0, 0.0),
+            cat,
+            seed,
+        );
+        let ids = sc.apply(&mut s).unwrap();
+        for _ in 0..(secs / 0.05) as usize {
+            s.step();
+        }
+        (s, ids)
+    }
+
+    /// A Russian column marching south past a US platoon that fires at will from 350 m.
+    fn column(strict: bool) -> String {
+        format!(
+            r#"{{"id":"m","name":"M","map":{{"kind":"flat","size_m":3000}},"centre":[0,0],"duration_s":600,
+              "forces":[
+               {{"orbat":"us_rifle_platoon","team":0,"at":[0,0],"facing_deg":90}},
+               {{"name":"col","orbat":"ru_motor_rifle_platoon","team":1,"at":[350,-300],"facing_deg":180,"strict":{strict},
+                 "roe":{{"fire":"hold"}},"orders":[{{"move":{{"route":[[350,-200],[350,700]],"formation":"column"}}}}]}}]}}"#
+        )
+    }
+
+    #[test]
+    fn a_strict_column_keeps_marching_under_fire() {
+        // Red ids follow Blue's 36.
+        let (strict, ids) = run(&column(true), 150.0, 1);
+        let (normal, _) = run(&column(false), 150.0, 1);
+        let mean_z = |s: &Sim| {
+            let red: Vec<_> = ids[36..]
+                .iter()
+                .map(|i| &s.units()[*i as usize])
+                .filter(|u| u.alive)
+                .collect();
+            red.iter().map(|u| u.pos[2]).sum::<f32>() / red.len().max(1) as f32
+        };
+        let g = strict.units()[ids[36] as usize].group as usize;
+        assert_eq!(
+            strict.groups()[g].state,
+            Morale::Steady,
+            "a strict group doesn't break"
+        );
+        assert!(
+            mean_z(&strict) > mean_z(&normal) + 40.0,
+            "strict {:.0} vs normal {:.0}: the strict column pressed on",
+            mean_z(&strict),
+            mean_z(&normal)
+        );
+    }
+
+    #[test]
+    fn after_its_orders_a_group_can_hand_over_to_the_tactics() {
+        let json = |after: &str| {
+            format!(
+                r#"{{"id":"m","name":"M","map":{{"kind":"flat","size_m":3000}},"centre":[0,0],"duration_s":600,
+                  "forces":[
+                   {{"orbat":"us_tank_section","team":0,"at":[0,0],"facing_deg":90,"after_orders":"{after}",
+                     "orders":[{{"move":{{"route":[[100,0]]}}}}]}},
+                   {{"unit":"t_90m","team":1,"at":[1400,1400],"facing_deg":0,"roe":{{"fire":"hold"}}}}]}}"#
+            )
+        };
+        let (hold, ids) = run(&json("hold"), 60.0, 2);
+        let (adv, _) = run(&json("advance"), 60.0, 2);
+        assert_eq!(hold.units()[ids[0] as usize].order, Order::Hold);
+        assert_eq!(adv.units()[ids[0] as usize].order, Order::Advance);
     }
 }

@@ -159,7 +159,11 @@ impl Sim {
     pub(super) fn check_retreats(&mut self) {
         for g in 0..self.groups.len() {
             let group = &self.groups[g];
-            if group.withdrawn || group.members.is_empty() || group.state == super::Morale::Broken {
+            if group.withdrawn
+                || group.strict
+                || group.members.is_empty()
+                || group.state == super::Morale::Broken
+            {
                 continue;
             }
             let first = group.members[0] as usize;
