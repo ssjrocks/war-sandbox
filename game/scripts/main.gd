@@ -172,11 +172,18 @@ func _process(delta: float) -> void:
 	audio.update(float(s["time"]), cam.global_position)
 	cmd.update_view(alpha)
 	ui.set_clock(float(s["time"]))
-	ui.set_status("Blue %d · Red %d · rounds in the air %d · sim %.2f ms · %d FPS" % [
-		sim.alive_count(0), sim.alive_count(1), sim.projectile_count(),
+	ui.set_status("%s · %s · rounds in the air %d · sim %.2f ms · %d FPS" % [
+		_side_status("Blue", 0), _side_status("Red", 1), sim.projectile_count(),
 		float(s["last_step_usec"]) / 1000.0, Engine.get_frames_per_second()])
 	if opts.has("bench"):
 		_bench_frame(delta)
+
+
+## "Red 8" or "Red 8 (5 running)".
+func _side_status(name: String, team: int) -> String:
+	var alive: int = sim.alive_count(team)
+	var running: int = alive - int(sim.fighting_count(team))
+	return "%s %d" % [name, alive] + (" (%d running)" % running if running > 0 else "")
 
 
 func _unhandled_input(e: InputEvent) -> void:

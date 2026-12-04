@@ -16,7 +16,7 @@ use warsim::{Catalogue, Heightfield, Sim, SimConfig};
 struct RunResult {
     seed: u64,
     duration: f32,
-    /// Some(team) if only that team has units left.
+    /// Some(team) if only that team has units still fighting.
     winner: Option<u8>,
     losses: [u32; 2],
     vehicle_losses: [u32; 2],
@@ -33,11 +33,16 @@ fn run(
     let mut sim = Sim::new(SimConfig::default(), terrain.clone(), cat.clone(), seed);
     s.apply(&mut sim)?;
     let start = [sim.alive_count(0), sim.alive_count(1)];
-    while (sim.time() as f32) < s.duration_s && sim.alive_count(0) > 0 && sim.alive_count(1) > 0 {
+    // A side is beaten when it has no one left fighting (everyone out of action or running).
+    while (sim.time() as f32) < s.duration_s
+        && sim.fighting_count(0) > 0
+        && sim.fighting_count(1) > 0
+    {
         sim.step();
         sim.take_events(); // nobody draws them; don't let them pile up
     }
     let alive = [sim.alive_count(0), sim.alive_count(1)];
+    let fighting = [sim.fighting_count(0), sim.fighting_count(1)];
     let mut vehicle_losses = [0u32; 2];
     for u in sim.units() {
         if !u.alive && sim.types()[u.ty].vehicle {
@@ -48,7 +53,7 @@ fn run(
     Ok(RunResult {
         seed,
         duration: sim.time() as f32,
-        winner: match (alive[0] > 0, alive[1] > 0) {
+        winner: match (fighting[0] > 0, fighting[1] > 0) {
             (true, false) => Some(0),
             (false, true) => Some(1),
             _ => None,

@@ -38,7 +38,7 @@
     },
     {
       "metric": "blue_losses",
-      "min": 8
+      "min": 5
     }
   ]
 }

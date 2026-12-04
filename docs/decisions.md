@@ -2,6 +2,30 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 2 step 3, infantry (wounds, suppression, morale, stances, cover)
+
+Code: `native/warsim/src/sim/infantry.rs` (the sim is now a module folder); tuning in `InfantryConfig`.
+- **Wounds** replace hit points for soldiers: severity = damage × U(0.5, 2); under 60 a light wound (still
+  fighting at half speed and 1.5× aiming error), from 130 killed, between incapacitated; a second hit of 30+
+  on a wounded man incapacitates. Out of action = `alive = false`, as before.
+- **Suppression** from near misses at the round's closest approach: 0.04/mm of calibre (5.56 mm 0.22, 7.62 mm
+  0.3, capped 0.8) within 0.5 m/mm (3-12 m), fading to the edge; decays 0.1/s. From 0.25 soldiers stay down and
+  won't advance; from 0.75 they're pinned and don't fire; aiming error × (1 + 2s), fire rate ÷ (1 + s). The first
+  tune (0.02/mm, decay 0.2/s) never pinned anyone even under a machine gun at 400 m.
+- **Morale** per group (an ORBAT or single unit): each casualty costs 0.03 + 0.6/strength; sustained suppression
+  drains 0.005/s at full; 20 quiet seconds start recovery at 0.01/s. Below 0.5 shaken (holds, won't advance),
+  below 0.25 broken: runs 350 m away from the nearest enemy, doesn't fight, and rallies at 0.45. A first drain of
+  0.02/s broke pinned groups within a minute without casualties.
+- **Stances**: stand (eye 1.6 m), crouch (1.05 m; aim point 0.6 m; moving under fire at 60 % speed), prone
+  (0.45 m; 0.25 m; radius 0.3 m).
+- **Cover**: every 8 s a fighting, stationary soldier scores 24 spots within 12 m: hidden from his threat's eye
+  (+2), able to see it (+1.5), distance (-1 per 15 m); moves if a spot beats his own by 0.5.
+- **Battle end** (runner): a side is beaten when it has no one fighting (all out of action or broken).
+- **Effect** (runner, 20 runs): flat firefight at 450 m: the Russian dismounts break at ~14 casualties (about
+  half) after 36-148 s; the demo now goes to Russia 25 % of the time. At 4,000 units the average tick fell to
+  0.4-0.6 ms (mass suppression keeps heads down), the worst rose to 39 ms on open ground in the opening volley
+  (~9,700 rounds in the air, each checked for near misses).
+
 ## 2026-12-04: Phase 2 step 2, scenarios and the headless battle runner
 
 - **Scenario files** (`game/data/scenarios/*.json`, schema `game/data/schemas/scenario.schema.json`): map (a

@@ -5,6 +5,7 @@
 use godot::prelude::*;
 use warsim::catalogue::{Source, UnitClass};
 use warsim::scenario::Scenario;
+use warsim::sim::{Morale, Stance, Wound};
 use warsim::{Catalogue, Event, Heightfield, ImpactKind, Order, Sim, SimConfig};
 
 struct WarsimExtension;
@@ -332,7 +333,78 @@ impl WarSim {
         let Some(sim) = self.sim.as_ref() else {
             return PackedByteArray::new();
         };
-        sim.units().iter().map(|u| u.prone as u8).collect()
+        sim.units()
+            .iter()
+            .map(|u| (u.stance == Stance::Prone) as u8)
+            .collect()
+    }
+
+    /// Units of `team` in action and not running (their group hasn't broken).
+    #[func]
+    fn fighting_count(&self, team: i64) -> i64 {
+        self.sim
+            .as_ref()
+            .map_or(0, |s| s.fighting_count(team.clamp(0, 1) as u8) as i64)
+    }
+
+    /// Stance of each unit: 0 standing, 1 crouching, 2 prone.
+    #[func]
+    fn unit_stance(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units()
+            .iter()
+            .map(|u| match u.stance {
+                Stance::Stand => 0,
+                Stance::Crouch => 1,
+                Stance::Prone => 2,
+            })
+            .collect()
+    }
+
+    /// Suppression of each unit (0 calm; 0.25 keeps down; 0.75 pinned).
+    #[func]
+    fn unit_suppression(&self) -> PackedFloat32Array {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedFloat32Array::new();
+        };
+        sim.units().iter().map(|u| u.suppression).collect()
+    }
+
+    /// Each unit's condition: 0 fit, 1 lightly wounded, 2 incapacitated, 3 killed.
+    #[func]
+    fn unit_wounds(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units()
+            .iter()
+            .map(|u| match u.wound {
+                Wound::None => 0,
+                Wound::Light => 1,
+                Wound::Incapacitated => 2,
+                Wound::Killed => 3,
+            })
+            .collect()
+    }
+
+    /// Morale of each unit's group: 0 steady, 1 shaken, 2 broken (running).
+    #[func]
+    fn unit_morale(&self) -> PackedByteArray {
+        let Some(sim) = self.sim.as_ref() else {
+            return PackedByteArray::new();
+        };
+        sim.units()
+            .iter()
+            .map(
+                |u| match sim.groups().get(u.group as usize).map(|g| g.state) {
+                    Some(Morale::Shaken) => 1,
+                    Some(Morale::Broken) => 2,
+                    _ => 0,
+                },
+            )
+            .collect()
     }
 
     /// Catalogue type index of each unit (see type_info()).
@@ -570,7 +642,7 @@ impl WarSim {
             let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
             let c = TEAM_COLOURS[(u.team as usize).min(1)];
             // Rows of the basis then the origin, as Godot's MultiMesh buffer wants them.
-            let row = if u.prone {
+            let row = if u.stance == Stance::Prone {
                 // Columns: right, forward (the mesh's Y lies along the heading), up.
                 let (sn, cs) = u.heading.sin_cos();
                 [
@@ -579,9 +651,11 @@ impl WarSim {
                     [-sn * s, -cs * s, 0.0, p[2]],
                 ]
             } else {
+                // Crouching: squashed to 60 % of standing height.
+                let k = if u.stance == Stance::Crouch { 0.6 } else { 1.0 };
                 [
                     [s, 0.0, 0.0, p[0]],
-                    [0.0, s, 0.0, p[1] + height_offset],
+                    [0.0, s * k, 0.0, p[1] + height_offset * k],
                     [0.0, 0.0, s, p[2]],
                 ]
             };
@@ -593,7 +667,7 @@ impl WarSim {
 
     /// MultiMesh buffer (transform + colour, 16 floats each) for map markers: one per unit, a
     /// point `above` metres over the top of each living vehicle (`vehicles` true) or soldier
-    /// (false), in its team colour; the rest get colour alpha 0.
+    /// (false), in its team colour (paled when its group has broken); the rest get colour alpha 0.
     #[func]
     fn unit_marker_buffer(&self, vehicles: bool, above: f32, alpha: f32) -> PackedFloat32Array {
         let Some(sim) = self.sim.as_ref() else {
@@ -604,8 +678,22 @@ impl WarSim {
             let ty = &sim.types()[u.ty];
             let show = u.alive && ty.vehicle == vehicles;
             let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
-            let top = if u.prone { 0.5 } else { ty.size[1] };
+            let top = match u.stance {
+                Stance::Prone => 0.5,
+                Stance::Crouch => ty.size[1] * 0.6,
+                Stance::Stand => ty.size[1],
+            };
             let mut c = TEAM_COLOURS[(u.team as usize).min(1)];
+            if sim
+                .groups()
+                .get(u.group as usize)
+                .is_some_and(|g| g.state == Morale::Broken)
+            {
+                // Routed units fade toward white.
+                for ch in c.iter_mut().take(3) {
+                    *ch += (1.0 - *ch) * 0.6;
+                }
+            }
             c[3] = if show { 1.0 } else { 0.0 };
             buf.extend_from_slice(&[
                 1.0,

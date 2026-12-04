@@ -3,11 +3,13 @@ class_name SoldierRig
 extends Node3D
 ## One animated soldier: the MPFB body in a uniform colour, a helmet and a rifle, playing the
 ## clips in soldier_anims.res (tools/build_soldier_anims.gd) for the states the simulation gives:
-## "idle", "walk", "prone", "dead". The model faces +Z; place it with face_heading().
+## "idle", "walk", "run" (routing), "crouch", "crouch_walk" (moving under fire), "prone", "dead".
+## The model faces +Z; place it with face_heading().
 
 const BODY := preload("res://assets/models/soldiers/soldier_base.glb")
 const ANIMS := preload("res://assets/anim/soldier_anims.res")
-const CLIP := {"idle": "Idle", "walk": "Walk", "prone": "Prone"}
+const CLIP := {"idle": "Idle", "walk": "Walk", "run": "Jog_Fwd", "crouch": "Crouch_Idle",
+	"crouch_walk": "Crouch_Fwd", "prone": "Prone"}
 ## Uniform colours by catalogue faction (plain stand-ins until textured uniforms).
 const UNIFORMS := {"nato": Color(0.46, 0.42, 0.32), "ru": Color(0.27, 0.31, 0.21)}
 
