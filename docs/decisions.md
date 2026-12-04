@@ -2,6 +2,30 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 5, editor tools (first part)
+
+Code: `native/warsim/src/sim/editing.rs`; editing in `game/scripts/ui/commander.gd`; inspector in `sandbox_ui.gd`.
+- **Removing units**: `Sim::remove_units` takes units (and their riders) out. They leave their group and its counts,
+  aren't casualties, and are parked far under the map, so no wreck or body shows. Unit indices stay valid.
+- **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z) cover placing from the palette, Delete, paste and turning.
+  - Undoing a removal puts the units back in their own groups. They come back as new units, so the history keeps
+    their new ids.
+  - Redoing a paste makes new groups again.
+- **Copy and paste** (Ctrl+C, Ctrl+V): unit records (type, side, place, facing, group) copied and pasted centred on
+  the mouse. Each group copied becomes a new group.
+- **Turning** (`[` and `]`): the selection turns 15° about its centre, facings included.
+- **Placing with a facing**: press where the unit or formation goes and drag toward where it should face. A plain
+  click still uses the side's default facing.
+- **Drawn routes**: right-drag lays waypoints every 15 m. Every selected unit follows them at its place in the
+  group. A plain right click still moves, and Shift adds to the queue.
+- **Unit inspector** (right side, for the first selected unit, refreshed four times a second): type and side, what
+  it's doing, wound, stance, morale and suppression, rules and group, rounds left per weapon and load, vehicle
+  damage, seats.
+- **Not done yet** in this step: painting areas (for triggers or placement) and editing triggers in the game.
+- The UI test (72 checks, headless) waits real time where the game refreshes on a real-time clock: headless frames
+  are so quick that 20 frames could be over before a 0.2 s refresh. The test also reports the frames it used
+  (430 of CI's 9000).
+
 ## 2026-12-04: Phase 3 step 4, saving and loading scenarios; ORBATs from squad to company
 
 Code: `Scenario::snapshot` / `to_json` and `spawn_force` in `native/warsim/src/scenario.rs`; ORBAT `subunits` in

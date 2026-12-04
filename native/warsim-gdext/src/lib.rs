@@ -5,7 +5,7 @@
 use godot::prelude::*;
 use warsim::catalogue::{Source, UnitClass};
 use warsim::scenario::Scenario;
-use warsim::sim::{Fire, Formation, Morale, Stance, Task, Wound};
+use warsim::sim::{Fire, Formation, Morale, Stance, Task, UnitRecord, Wound};
 use warsim::{Catalogue, Event, Heightfield, ImpactKind, Order, Sim, SimConfig};
 
 struct WarsimExtension;
@@ -625,6 +625,207 @@ impl WarSim {
                 },
             )
             .collect()
+    }
+
+    /// Editor: takes units (and their riders) out of the battle, leaving no casualty or wreck.
+    #[func]
+    fn remove_units(&mut self, ids: PackedInt32Array) {
+        if let Some(sim) = self.sim.as_mut() {
+            let ids: Vec<u32> = ids.as_slice().iter().map(|i| *i as u32).collect();
+            sim.remove_units(&ids);
+        }
+    }
+
+    /// Editor: [{type, team, pos (Vector3), heading, group}] for units in action, to copy or undo.
+    #[func]
+    fn unit_records(&self, ids: PackedInt32Array) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return out;
+        };
+        let ids: Vec<u32> = ids.as_slice().iter().map(|i| *i as u32).collect();
+        for r in sim.unit_records(&ids) {
+            let mut d = VarDictionary::new();
+            d.set("type", r.type_id.as_str());
+            d.set("team", r.team as i64);
+            d.set(
+                "pos",
+                Vector3::new(r.x, sim.terrain().height_at(r.x, r.z), r.z),
+            );
+            d.set("heading", r.heading);
+            d.set("group", r.group as i64);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Editor: places units from unit_records, moved by `offset`. `same_groups` puts them back in
+    /// their groups (undo); otherwise each group copied becomes a new one (paste). Returns the units.
+    #[func]
+    fn place_records(
+        &mut self,
+        records: VarArray,
+        offset: Vector3,
+        same_groups: bool,
+    ) -> PackedInt32Array {
+        let Some(sim) = self.sim.as_mut() else {
+            return PackedInt32Array::new();
+        };
+        let recs: Vec<UnitRecord> = records
+            .iter_shared()
+            .filter_map(|v| v.try_to::<VarDictionary>().ok())
+            .map(|d| {
+                let pos = d
+                    .get("pos")
+                    .and_then(|v| v.try_to::<Vector3>().ok())
+                    .unwrap_or_default();
+                UnitRecord {
+                    type_id: d.get("type").map(|v| v.to_string()).unwrap_or_default(),
+                    team: d
+                        .get("team")
+                        .and_then(|v| v.try_to::<i64>().ok())
+                        .unwrap_or(0) as u8,
+                    x: pos.x + offset.x,
+                    z: pos.z + offset.z,
+                    heading: d
+                        .get("heading")
+                        .and_then(|v| v.try_to::<f32>().ok())
+                        .unwrap_or(0.0),
+                    group: d
+                        .get("group")
+                        .and_then(|v| v.try_to::<i64>().ok())
+                        .unwrap_or(0) as u32,
+                }
+            })
+            .collect();
+        match sim.place_records(&recs, same_groups) {
+            Ok(ids) => ids.into_iter().map(|i| i as i32).collect(),
+            Err(e) => {
+                godot_error!("place_records: {e}");
+                PackedInt32Array::new()
+            }
+        }
+    }
+
+    /// Editor: turns units about their centre (radians, like a heading).
+    #[func]
+    fn rotate_units(&mut self, ids: PackedInt32Array, angle: f32) {
+        if let Some(sim) = self.sim.as_mut() {
+            let ids: Vec<u32> = ids.as_slice().iter().map(|i| *i as u32).collect();
+            sim.rotate_units(&ids, angle);
+        }
+    }
+
+    /// Editor: puts units at these places and headings at once (undoing a rotation).
+    #[func]
+    fn teleport_units(
+        &mut self,
+        ids: PackedInt32Array,
+        positions: PackedVector3Array,
+        headings: PackedFloat32Array,
+    ) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        for ((i, p), h) in ids
+            .as_slice()
+            .iter()
+            .zip(positions.as_slice())
+            .zip(headings.as_slice())
+        {
+            sim.teleport(*i as u32, p.x, p.z, *h);
+        }
+    }
+
+    /// For the unit inspector: {name, type, team, class, wound, stance, morale, suppression,
+    /// activity, group, roe, mounts: [{weapon, rounds: [{ammo, left}]}], vehicle: {crew_lost,
+    /// mobility_kill, firepower_kill, burning}, riders, seats}. Empty if there's no such unit.
+    #[func]
+    fn unit_info(&self, index: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(sim) = self.sim.as_ref() else {
+            return d;
+        };
+        let Some(u) = sim.units().get(index.max(0) as usize) else {
+            return d;
+        };
+        let ty = &sim.types()[u.ty];
+        d.set("name", ty.name.as_str());
+        d.set("type", ty.id.as_str());
+        d.set("team", u.team as i64);
+        d.set("class", class_name(ty.class));
+        d.set(
+            "wound",
+            match u.wound {
+                Wound::None => "unhurt",
+                Wound::Light => "lightly wounded",
+                Wound::Incapacitated => "out of action",
+                Wound::Killed => "killed",
+            },
+        );
+        d.set(
+            "stance",
+            match u.stance {
+                Stance::Stand => "standing",
+                Stance::Crouch => "crouching",
+                Stance::Prone => "prone",
+            },
+        );
+        let group = sim.groups().get(u.group as usize);
+        d.set(
+            "morale",
+            match group.map(|g| g.state) {
+                Some(Morale::Shaken) => "shaken",
+                Some(Morale::Broken) => "broken",
+                _ => "steady",
+            },
+        );
+        d.set("suppression", u.suppression.min(1.0));
+        d.set("activity", sim.activity(index as usize).label());
+        d.set("group", group.map_or("", |g| g.name.as_str()));
+        let roe = sim.roe_of(index as usize);
+        d.set(
+            "roe",
+            format!(
+                "{}{}",
+                match roe.fire {
+                    Fire::Free => "fire at will",
+                    Fire::Tight => "fire tight",
+                    Fire::ReturnFire => "return fire",
+                    Fire::Hold => "hold fire",
+                },
+                if roe.max_range_m.is_finite() {
+                    format!(" to {:.0} m", roe.max_range_m)
+                } else {
+                    String::new()
+                }
+            )
+            .as_str(),
+        );
+        let mut mounts = VarArray::new();
+        for (m, st) in ty.mounts.iter().zip(&u.mounts) {
+            let mut md = VarDictionary::new();
+            md.set("weapon", sim.weapon_types()[m.weapon].id.as_str());
+            let mut rounds = VarArray::new();
+            for ((a, _), left) in m.loads.iter().zip(st.rounds()) {
+                let mut r = VarDictionary::new();
+                r.set("ammo", sim.ammo_types()[*a].id.as_str());
+                r.set("left", *left as i64);
+                rounds.push(&r.to_variant());
+            }
+            md.set("rounds", &rounds.to_variant());
+            mounts.push(&md.to_variant());
+        }
+        d.set("mounts", &mounts.to_variant());
+        if ty.vehicle {
+            let mut v = VarDictionary::new();
+            v.set("crew_lost", u.vehicle.crew_lost.len() as i64);
+            v.set("mobility_kill", u.vehicle.mobility_kill);
+            v.set("firepower_kill", u.vehicle.firepower_kill);
+            v.set("burning", u.vehicle.burning);
+            d.set("vehicle", &v.to_variant());
+        }
+        d.set("riders", u.riders.len() as i64);
+        d.set("seats", ty.passengers as i64);
+        d
     }
 
     /// What a unit is doing, in a word or two ("bounding forward", "covering the bound", "pinned

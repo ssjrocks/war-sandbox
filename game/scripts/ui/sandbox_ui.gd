@@ -20,6 +20,7 @@ const ROE_RETREATS := [1.0, 0.5, 0.25]
 
 const HELP := """Camera: WASD pan · Q/E turn · R/F tilt · wheel zoom · middle-drag orbit (Shift: pan)
 Units: left click / drag to select · right click to move (Shift: add a waypoint) · H hold · G advance · M get in · U get out · Esc deselect
+Edit: drag to place facing · right-drag a route · Del remove · Ctrl+C/V copy, paste · [ ] turn · Ctrl+Z/Y undo, redo
 Time: Space pause · 1 slow · 2 normal · 3 fast · 4 faster · Tab hides the panel · V fog of war"""
 
 ## Where the Save and Load dialogs open.
@@ -46,6 +47,8 @@ var _message_left := 0.0
 var _timeline: Label  ## triggers fired so far, newest last
 var _timeline_lines: PackedStringArray = []
 var _outcome: Label
+var _inspector: PanelContainer
+var _inspector_text: Label
 
 
 func setup(units: Array, orbats: Array, credits_text: String) -> void:
@@ -238,6 +241,50 @@ func _build_scenario_labels() -> void:
 	_outcome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outcome.visible = false
 	add_child(_outcome)
+	_inspector = PanelContainer.new()
+	_inspector.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	_inspector.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_inspector.offset_right = -10
+	_inspector_text = Label.new()
+	_inspector_text.add_theme_font_size_override("font_size", 12)
+	_inspector.add_child(_inspector_text)
+	_inspector.visible = false
+	add_child(_inspector)
+
+
+## The unit inspector: what sim.unit_info says about the first selected unit (hidden if empty).
+func show_inspector(info: Dictionary) -> void:
+	_inspector.visible = not info.is_empty()
+	if not _inspector.visible:
+		return
+	var lines := PackedStringArray()
+	lines.append("%s · %s" % [info["name"], "Blue" if int(info["team"]) == 0 else "Red"])
+	var state: String = info["activity"]
+	if info["class"] in ["rifleman", "machine_gunner"]:
+		state += " · %s · %s" % [info["wound"], info["stance"]]
+	lines.append("%s · morale %s · suppression %d %%" % [state, info["morale"], int(100.0 * float(info["suppression"]))])
+	var group: String = info["group"]
+	lines.append(String(info["roe"]) + (" · %s" % group if group != "" else ""))
+	for m in info["mounts"]:
+		var rounds := PackedStringArray()
+		for r in m["rounds"]:
+			rounds.append("%s %d" % [r["ammo"], int(r["left"])])
+		lines.append("%s: %s" % [m["weapon"], ", ".join(rounds)])
+	if info.has("vehicle"):
+		var v: Dictionary = info["vehicle"]
+		var damage := PackedStringArray()
+		if int(v["crew_lost"]) > 0:
+			damage.append("%d crew lost" % int(v["crew_lost"]))
+		if v["mobility_kill"]:
+			damage.append("immobilised")
+		if v["firepower_kill"]:
+			damage.append("can't fire")
+		if v["burning"]:
+			damage.append("burning")
+		lines.append("damage: " + (", ".join(damage) if not damage.is_empty() else "none"))
+	if int(info["seats"]) > 0:
+		lines.append("%d of %d seats taken" % [int(info["riders"]), int(info["seats"])])
+	_inspector_text.text = "\n".join(lines)
 
 
 ## Shows a scenario message for `seconds` (real time).

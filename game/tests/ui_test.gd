@@ -34,17 +34,24 @@ func _shot(name: String) -> void:
 	img.save_png(String(main.opts["ui-shots"]).path_join(name + ".png"))
 
 
+func _seconds(s: float) -> void:
+	await main.get_tree().create_timer(s).timeout
+	await _frames(1)
+
+
 func _frames(n: int) -> void:
 	for k in n:
 		await main.get_tree().process_frame
 
 
-func _key(code: Key) -> void:
+func _key(code: Key, ctrl := false, shift := false) -> void:
 	for pressed in [true, false]:
 		var e := InputEventKey.new()
 		e.keycode = code
 		e.physical_keycode = code
 		e.pressed = pressed
+		e.ctrl_pressed = ctrl
+		e.shift_pressed = shift
 		Input.parse_input_event(e)
 		await _frames(2)
 
@@ -73,6 +80,31 @@ func _drag(from: Vector2, to: Vector2, button := MOUSE_BUTTON_LEFT, shift := fal
 	up.pressed = false
 	up.position = to
 	up.global_position = to
+	Input.parse_input_event(up)
+	await _frames(2)
+
+
+## Presses at the first point, moves through the others, releases at the last.
+func _drag_path(points: Array[Vector2], button := MOUSE_BUTTON_LEFT) -> void:
+	var down := InputEventMouseButton.new()
+	down.button_index = button
+	down.pressed = true
+	down.position = points[0]
+	down.global_position = points[0]
+	Input.parse_input_event(down)
+	await _frames(2)
+	for k in range(1, points.size()):
+		var move := InputEventMouseMotion.new()
+		move.position = points[k]
+		move.global_position = points[k]
+		move.relative = points[k] - points[k - 1]
+		move.button_mask = MOUSE_BUTTON_MASK_RIGHT if button == MOUSE_BUTTON_RIGHT else MOUSE_BUTTON_MASK_LEFT
+		Input.parse_input_event(move)
+		await _frames(1)
+	var up := down.duplicate() as InputEventMouseButton
+	up.pressed = false
+	up.position = points[points.size() - 1]
+	up.global_position = up.position
 	Input.parse_input_event(up)
 	await _frames(2)
 
@@ -209,16 +241,61 @@ func _run() -> void:
 	if main.opts.has("ui-shots"):
 		# A look at the carriers' stand-ins (only when saving screenshots).
 		sim.spawn_unit("btr_82a", 0, spot + Vector3(-60, 0, -75), 0.0)
-		var saved := cam.global_transform
 		cam.look_from(spot + Vector3(-70, 0, -65), deg_to_rad(-35.0), deg_to_rad(20.0), 28.0)
 		await _shot("carriers")
-		cam.global_transform = saved
+		cam.look_from(spot, 0.0, deg_to_rad(60.0), 260.0)  # back to the test's view
+		await _frames(3)
 	await _frames(2)
 	_check(ui._activity.text.contains("1 of 6 seats"), "panel shows the seats (%s)" % ui._activity.text)
 	await _key(KEY_U)
 	sim.step(60)  # 3 s
 	_check(sim.unit_aboard()[rider] == 0, "U: he got out")
 	await _key(KEY_ESCAPE)
+
+	# Editor: the inspector, removing with undo and redo, copy and paste, turning, a drawn route,
+	# placing with a facing.
+	cmd._set_selection(tanks)
+	await _seconds(0.4)  # the inspector refreshes four times a second (real time)
+	_check(ui._inspector.visible and ui._inspector_text.text.contains("M1A2"),
+		"the inspector shows the tank (%s)" % ui._inspector_text.text.get_slice("\n", 0))
+	_check(ui._inspector_text.text.contains("m829a4"), "with its rounds left")
+	await _shot("inspector")
+	var n0: int = sim.alive_count(0)
+	await _key(KEY_DELETE)
+	_check(sim.alive_count(0) == n0 - 2, "Delete removes the selection")
+	await _key(KEY_Z, true)
+	_check(sim.alive_count(0) == n0, "Ctrl+Z brings them back")
+	await _key(KEY_Y, true)
+	_check(sim.alive_count(0) == n0 - 2, "Ctrl+Y removes them again")
+	await _key(KEY_Z, true)
+	tanks = cmd.selected.duplicate()  # back as new units
+	_check(tanks.size() == 2, "undo selects them again (%d)" % tanks.size())
+	await _key(KEY_C, true)
+	cmd.paste_at(Vector3(spot.x - 150.0, 0.0, spot.z + 100.0))
+	_check(sim.alive_count(0) == n0 + 2, "paste adds a copy of both tanks")
+	await _key(KEY_Z, true)
+	_check(sim.alive_count(0) == n0, "undo takes the copy away")
+	cmd._set_selection(tanks)
+	var h0: float = sim.unit_headings()[tanks[0]]
+	await _key(KEY_BRACKETRIGHT)
+	_check(is_equal_approx(wrapf(sim.unit_headings()[tanks[0]] - h0, -PI, PI), PI / 12.0), "] turns the selection 15°")
+	await _key(KEY_Z, true)
+	_check(is_equal_approx(sim.unit_headings()[tanks[0]], h0), "and undo turns it back")
+	var pts: Array[Vector2] = []
+	for k in 5:
+		pts.append(_screen(spot.x - 100.0 + 40.0 * k, spot.z - 60.0 - 20.0 * k))
+	await _drag_path(pts, MOUSE_BUTTON_RIGHT)
+	_check(sim.unit_route(tanks[0]).size() >= 3, "right-drag draws a route (%d points)" % sim.unit_route(tanks[0]).size())
+	await _shot("drawn_route")
+	ui._list.item_clicked.emit(_palette_index(ui, "us_rifleman"), Vector2.ZERO, MOUSE_BUTTON_LEFT)
+	await _frames(2)
+	var count0: int = sim.unit_count()
+	await _drag(_screen(spot.x - 60.0, spot.z + 60.0), _screen(spot.x - 60.0, spot.z + 10.0))
+	_check(sim.unit_count() == count0 + 1, "drag places a rifleman")
+	var faced: float = sim.unit_headings()[sim.unit_count() - 1]
+	_check(absf(wrapf(faced, -PI, PI)) < 0.15, "facing the way it was dragged (north: %.2f)" % faced)
+	await _key(KEY_Z, true)
+	_check(sim.alive_count(0) == n0, "undo takes the placed rifleman away")
 
 	# Hold and advance.
 	cmd._set_selection(tanks)
@@ -238,7 +315,7 @@ func _run() -> void:
 	var walker: int = sim.spawn_unit("us_rifleman", 0, spot + Vector3(-40, 0, 40), 0.0)
 	sim.order_move(PackedInt32Array([walker]), PackedVector3Array([spot + Vector3(-40, 0, -200)]))
 	sim.step(4)
-	await _frames(20)  # rigs are reassigned every 0.2 s
+	await _seconds(0.5)  # rigs are reassigned every 0.2 s of real time (headless frames are quick)
 	var rig: SoldierRig = main.views._rig_of.get(walker)
 	_check(rig != null and rig.state == "walk", "moving soldier walks (%s)" % ("no rig" if rig == null else rig.state))
 
@@ -254,6 +331,7 @@ func _run() -> void:
 	await _frames(2)
 	_check(ui._message.text == "Enemy armour seen", "the trigger's message shows (%s)" % ui._message.text)
 	_check(ui._timeline.text.ends_with("Contact report"), "and goes on the timeline (%s)" % ui._timeline.text)
+	await _shot("trigger_message")
 	_check(not ui._outcome.visible, "no result yet")
 
 	# Sounds: shots queue up and start once their sound reaches the camera (game time runs again).
@@ -323,5 +401,7 @@ func _palette_index(ui: SandboxUi, id: String) -> int:
 
 
 func _finish() -> void:
-	print("UI TEST OK %d" % count if failures == 0 else "UI TEST FAILED %d of %d" % [failures, count])
+	# Frames used, against the --quit-after limit CI gives the test (9000).
+	var frames := " (%d frames)" % Engine.get_process_frames()
+	print(("UI TEST OK %d" % count if failures == 0 else "UI TEST FAILED %d of %d" % [failures, count]) + frames)
 	main.get_tree().quit(0 if failures == 0 else 1)

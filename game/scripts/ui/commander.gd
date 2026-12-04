@@ -7,6 +7,9 @@ extends Node3D
 ##   the enemy · M: soldiers get into the nearest carrier · U: carriers let their riders out ·
 ##   Esc: deselect / stop placing. Selected units show the route they still have to go. Soldiers riding
 ##   in a carrier can't be selected.
+## Editing: right-drag draws a route (waypoints every 15 m) · Delete removes the selection ·
+##   Ctrl+C / Ctrl+V copies it and pastes at the mouse · [ and ] turn it 15° · Ctrl+Z / Ctrl+Y undo and
+##   redo placing, removing, pasting and turning. Placing: drag from the spot to face that way.
 ## Placing: after a palette pick, left click puts the unit or formation down (Shift keeps placing),
 ## right click or Esc stops.
 
@@ -16,6 +19,8 @@ signal placing_changed(text: String)
 const PICK_PX := 16.0
 const MAX_SPREAD := 160.0
 const MAX_ROUTES := 40  ## routes drawn for at most this many selected units
+const ROUTE_STEP := 15.0  ## metres between waypoints of a drawn route
+const TURN_STEP := PI / 12.0  ## [ and ] turn the selection this much
 
 var sim: Object
 var camera: Camera3D
@@ -31,6 +36,13 @@ var _rings: MultiMesh
 var _ring_marks: MultiMesh  ## fixed-size rings around the map markers of the selection
 var _ghost: MeshInstance3D
 var _routes: ImmediateMesh
+var _place_from := Vector2.INF  ## where a placing press went down (drag to set the facing)
+var _route_from := Vector2.INF  ## where a right press went down
+var _route_pts := PackedVector3Array()  ## a route being drawn with the right button
+var clipboard: Array = []  ## unit records (sim.unit_records) from Ctrl+C
+## Undo history: {kind: "place" | "remove" | "move", ids, records | before/after}.
+var undo_stack: Array[Dictionary] = []
+var redo_stack: Array[Dictionary] = []
 
 
 func setup(p_sim: Object, p_camera: Camera3D, p_views: UnitViews, p_height_at: Callable, overlay: CanvasLayer) -> void:
@@ -126,11 +138,22 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if not placing.is_empty():
+				# Press where it goes, drag toward where it faces, release to place.
+				if mb.pressed:
+					_place_from = mb.position
+				elif _place_from != Vector2.INF:
+					var heading := NAN
+					if _place_from.distance_to(mb.position) > 12.0:
+						var a := ground_point(_place_from)
+						var b := ground_point(mb.position)
+						if a != Vector3.INF and b != Vector3.INF:
+							heading = atan2(-(b.x - a.x), -(b.z - a.z))
+					_place(_place_from, mb.shift_pressed, heading)
+					_place_from = Vector2.INF
+				get_viewport().set_input_as_handled()
+				return
 			if mb.pressed:
-				if not placing.is_empty():
-					_place(mb.position, mb.shift_pressed)
-					get_viewport().set_input_as_handled()
-					return
 				_drag_from = mb.position
 				_dragging = true
 			elif _dragging:
@@ -140,18 +163,53 @@ func _unhandled_input(e: InputEvent) -> void:
 					_click_select(mb.position, mb.shift_pressed)
 				else:
 					_box_select(Rect2(_drag_from, mb.position - _drag_from).abs(), mb.shift_pressed)
-		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			if not placing.is_empty():
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed and not placing.is_empty():
 				stop_placing()
-			else:
-				_move_to(mb.position, mb.shift_pressed)
+			elif mb.pressed:
+				_route_from = mb.position
+				_route_pts = PackedVector3Array()
+				var g := ground_point(mb.position)
+				if g != Vector3.INF:
+					_route_pts.append(g)
+			elif _route_from != Vector2.INF:
+				if _route_pts.size() >= 3:
+					_follow_route(_route_pts, mb.shift_pressed)
+				else:
+					_move_to(_route_from if _route_pts.size() < 2 else mb.position, mb.shift_pressed)
+				_route_from = Vector2.INF
+	elif e is InputEventMouseMotion and _route_from != Vector2.INF:
+		var g := ground_point((e as InputEventMouseMotion).position)
+		if g != Vector3.INF and (_route_pts.is_empty() or g.distance_to(_route_pts[_route_pts.size() - 1]) >= ROUTE_STEP):
+			_route_pts.append(g)
 	elif e is InputEventMouseMotion and _dragging:
 		var r := Rect2(_drag_from, (e as InputEventMouseMotion).position - _drag_from).abs()
 		_box.position = r.position
 		_box.size = r.size
 		_box.visible = r.size.length() > 6.0
 	elif e is InputEventKey and e.pressed and not e.echo:
-		match (e as InputEventKey).keycode:
+		var k := e as InputEventKey
+		if k.ctrl_pressed or k.meta_pressed:
+			match k.keycode:
+				KEY_Z:
+					if k.shift_pressed:
+						redo()
+					else:
+						undo()
+				KEY_Y:
+					redo()
+				KEY_C:
+					copy_selection()
+				KEY_V:
+					paste_at(ground_point(get_viewport().get_mouse_position()))
+			return
+		match k.keycode:
+			KEY_DELETE, KEY_BACKSPACE:
+				remove_selection()
+			KEY_BRACKETLEFT:
+				turn_selection(-TURN_STEP)
+			KEY_BRACKETRIGHT:
+				turn_selection(TURN_STEP)
 			KEY_H:
 				sim.order_hold(_alive_selected())
 			KEY_G:
@@ -245,12 +303,13 @@ func _move_to(screen: Vector2, queue := false) -> void:
 		sim.order_move(ids, targets)
 
 
-func _place(screen: Vector2, keep: bool) -> void:
+func _place(screen: Vector2, keep: bool, heading := NAN) -> void:
 	var p := ground_point(screen)
 	if p == Vector3.INF:
 		return
 	var team: int = placing["team"]
-	var heading := -PI / 2.0 if team == 0 else PI / 2.0  # blue faces east, red faces west
+	if is_nan(heading):
+		heading = -PI / 2.0 if team == 0 else PI / 2.0  # blue faces east, red faces west
 	var ids := PackedInt32Array()
 	if placing["kind"] == "orbat":
 		ids = sim.spawn_orbat(placing["id"], team, p, heading)
@@ -258,6 +317,7 @@ func _place(screen: Vector2, keep: bool) -> void:
 		var i: int = sim.spawn_unit(placing["id"], team, p, heading)
 		if i >= 0:
 			ids.append(i)
+	_record({"kind": "place", "ids": ids, "records": sim.unit_records(ids)})
 	if not keep:
 		stop_placing()
 		_set_selection(ids)
@@ -327,3 +387,113 @@ func _ground_line(a: Vector3, b: Vector3) -> void:
 		_routes.surface_add_vertex(prev)
 		_routes.surface_add_vertex(q)
 		prev = q
+
+
+## Every unit of the selection follows the drawn route, keeping its place in the group.
+func _follow_route(pts: PackedVector3Array, queue: bool) -> void:
+	var ids := _alive_selected()
+	if ids.is_empty():
+		return
+	var pos: PackedVector3Array = sim.unit_positions()
+	var centre := Vector3.ZERO
+	for i in ids:
+		centre += pos[i]
+	centre /= ids.size()
+	for k in pts.size():
+		var targets := PackedVector3Array()
+		for i in ids:
+			var off := pos[i] - centre
+			off.y = 0.0
+			targets.append(pts[k] + off.limit_length(MAX_SPREAD))
+		if k == 0 and not queue:
+			sim.order_move(ids, targets)
+		else:
+			sim.queue_move(ids, targets)
+
+
+func _record(entry: Dictionary) -> void:
+	if (entry.get("ids", PackedInt32Array()) as PackedInt32Array).is_empty() and entry["kind"] != "remove":
+		return
+	undo_stack.append(entry)
+	redo_stack.clear()
+
+
+## Takes the selection out of the battle (undoable).
+func remove_selection() -> void:
+	var ids := _alive_selected()
+	if ids.is_empty():
+		return
+	var records: Array = sim.unit_records(ids)
+	sim.remove_units(ids)
+	_record({"kind": "remove", "ids": ids, "records": records})
+	_set_selection(PackedInt32Array())
+
+
+func copy_selection() -> void:
+	var ids := _alive_selected()
+	if not ids.is_empty():
+		clipboard = sim.unit_records(ids)
+
+
+## Pastes the clipboard centred on `at` (new groups); selects the copies (undoable).
+func paste_at(at: Vector3) -> void:
+	if clipboard.is_empty() or at == Vector3.INF:
+		return
+	var centre := Vector3.ZERO
+	for r in clipboard:
+		centre += (r as Dictionary)["pos"]
+	centre /= clipboard.size()
+	var ids: PackedInt32Array = sim.place_records(clipboard, at - centre, false)
+	_record({"kind": "place", "ids": ids, "records": sim.unit_records(ids)})
+	_set_selection(ids)
+
+
+## Turns the selection about its centre (undoable).
+func turn_selection(angle: float) -> void:
+	var ids := _alive_selected()
+	if ids.is_empty():
+		return
+	var before := _poses(ids)
+	sim.rotate_units(ids, angle)
+	_record({"kind": "move", "ids": ids, "before": before, "after": _poses(ids)})
+
+
+func _poses(ids: PackedInt32Array) -> Dictionary:
+	var pos: PackedVector3Array = sim.unit_positions()
+	var heads: PackedFloat32Array = sim.unit_headings()
+	var p := PackedVector3Array()
+	var h := PackedFloat32Array()
+	for i in ids:
+		p.append(pos[i])
+		h.append(heads[i])
+	return {"pos": p, "head": h}
+
+
+func undo() -> void:
+	if undo_stack.is_empty():
+		return
+	var e: Dictionary = undo_stack.pop_back()
+	match e["kind"]:
+		"place":
+			sim.remove_units(e["ids"])
+		"remove":
+			e["ids"] = sim.place_records(e["records"], Vector3.ZERO, true)
+		"move":
+			sim.teleport_units(e["ids"], e["before"]["pos"], e["before"]["head"])
+	redo_stack.append(e)
+	_set_selection(PackedInt32Array() if e["kind"] == "place" else e["ids"])
+
+
+func redo() -> void:
+	if redo_stack.is_empty():
+		return
+	var e: Dictionary = redo_stack.pop_back()
+	match e["kind"]:
+		"place":
+			e["ids"] = sim.place_records(e["records"], Vector3.ZERO, false)
+		"remove":
+			sim.remove_units(e["ids"])
+		"move":
+			sim.teleport_units(e["ids"], e["after"]["pos"], e["after"]["head"])
+	undo_stack.append(e)
+	_set_selection(PackedInt32Array() if e["kind"] == "remove" else e["ids"])
