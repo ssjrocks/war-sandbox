@@ -142,6 +142,16 @@ impl Script {
         self.tasks.is_empty()
     }
 
+    /// The tasks still to do, the current move cut to the points it hasn't reached (for saving).
+    pub fn remaining(&self) -> Vec<Task> {
+        let mut out: Vec<Task> = self.tasks.iter().cloned().collect();
+        if let (Some(Task::Move { route, .. }), Some(_)) = (out.first_mut(), self.started) {
+            let from = self.leg.min(route.len().saturating_sub(1));
+            route.drain(..from);
+        }
+        out
+    }
+
     /// The points still to reach: the rest of the current move (all of it if not started yet), then
     /// every move queued after it.
     pub fn route_ahead(&self) -> Vec<[f32; 2]> {

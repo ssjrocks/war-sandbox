@@ -106,6 +106,9 @@ pub struct Force {
     /// Start riding in the carriers of the force with this `name` (filled in turn).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mounted_in: Option<String>,
+    /// Units placed one by one, as a single group (what the game saves); instead of `orbat` / `unit`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub units: Vec<Placement>,
     /// Held back until a trigger's `activate` brings it in (needs a `name`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reserve: bool,
@@ -116,6 +119,17 @@ pub struct Force {
     /// What it does when its `orders` run out: hold where it is, or advance with the group tactics.
     #[serde(default, skip_serializing_if = "is_default")]
     pub after_orders: AfterOrders,
+}
+
+/// One unit of a force given unit by unit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    pub unit: String,
+    /// Map metres.
+    pub at: [f32; 2],
+    /// Compass bearing: 0 north, 90 east.
+    pub facing_deg: f32,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -205,9 +219,11 @@ impl Scenario {
     pub fn from_json(text: &str) -> Result<Self, String> {
         let s: Scenario = serde_json::from_str(text).map_err(|e| e.to_string())?;
         for (i, f) in s.forces.iter().enumerate() {
-            if f.orbat.is_some() == f.unit.is_some() {
+            let given =
+                f.orbat.is_some() as u8 + f.unit.is_some() as u8 + !f.units.is_empty() as u8;
+            if given != 1 {
                 return Err(format!(
-                    "force {i}: give exactly one of \"orbat\" or \"unit\""
+                    "force {i}: give exactly one of \"orbat\", \"unit\" or \"units\""
                 ));
             }
             if f.team > 1 {
@@ -266,6 +282,11 @@ impl Scenario {
             return Err("duration_s must be > 0".into());
         }
         Ok(s)
+    }
+
+    /// As pretty-printed JSON (what `from_json` reads back).
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default() + "\n"
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -360,14 +381,175 @@ pub fn json_schema() -> String {
     serde_json::to_string_pretty(&schema_for!(Scenario)).unwrap() + "\n"
 }
 
+impl Scenario {
+    /// The battle as it stands, as a scenario to save: each group a force of its units where they are
+    /// now (riders as forces `mounted_in` their carriers), with its order, the rest of its script,
+    /// rules, name and mode; reserves still held back; triggers that can still fire; flags already set
+    /// (as triggers that set them at once). Wounds, suppression and ammunition used aren't kept.
+    pub fn snapshot(
+        sim: &Sim,
+        id: &str,
+        name: &str,
+        map: MapRef,
+        centre: [f32; 2],
+        duration_s: f32,
+    ) -> Scenario {
+        use crate::sim::{Condition, Fire, Roe};
+        let settings = |r: Roe| RoeSettings {
+            fire: (r.fire != Fire::Free).then_some(r.fire),
+            max_range_m: r.max_range_m.is_finite().then_some(r.max_range_m),
+            retreat_at: (r.retreat_at < 1.0).then_some(r.retreat_at),
+        };
+        let facing = |h: f32| (-h.to_degrees()).rem_euclid(360.0).round();
+        let type_id = |u: &crate::sim::Unit| sim.types()[u.ty].id.clone();
+        // Groups that carry riders need a name for their riders to be `mounted_in`.
+        let group_name = |g: usize| {
+            let n = &sim.groups()[g].name;
+            if n.is_empty() {
+                format!("group_{g}")
+            } else {
+                n.clone()
+            }
+        };
+        let mut forces = Vec::new();
+        for (g, group) in sim.groups().iter().enumerate() {
+            let alive: Vec<&crate::sim::Unit> = group
+                .members
+                .iter()
+                .map(|m| &sim.units()[*m as usize])
+                .filter(|u| u.alive)
+                .collect();
+            let on_foot: Vec<_> = alive.iter().filter(|u| u.aboard.is_none()).collect();
+            let carries = alive.iter().any(|u| !u.riders.is_empty());
+            let base = |units: Vec<Placement>,
+                        mounted_in: Option<String>,
+                        first: &crate::sim::Unit| Force {
+                orbat: None,
+                unit: None,
+                units,
+                team: group.team,
+                at: [first.pos[0], first.pos[2]],
+                facing_deg: facing(first.heading),
+                order: match first.order {
+                    Order::Advance => ForceOrder::Advance,
+                    Order::MoveTo { x, z } if group.script.is_empty() => {
+                        ForceOrder::MoveTo { to: [x, z] }
+                    }
+                    _ => ForceOrder::Hold,
+                },
+                roe: (group.roe != RoeSettings::default()).then_some(group.roe),
+                orders: group.script.remaining(),
+                name: if carries || !group.name.is_empty() {
+                    Some(group_name(g))
+                } else {
+                    None
+                },
+                mounted_in,
+                reserve: false,
+                strict: group.strict,
+                after_orders: group.after_orders,
+            };
+            if let Some(first) = on_foot.first() {
+                let units = on_foot
+                    .iter()
+                    .map(|u| Placement {
+                        unit: type_id(u),
+                        at: [u.pos[0], u.pos[2]],
+                        facing_deg: facing(u.heading),
+                    })
+                    .collect();
+                forces.push(base(units, None, first));
+            }
+            // Riders, by the group of the carrier they're in.
+            let mut by_carrier: Vec<(usize, Vec<&crate::sim::Unit>)> = Vec::new();
+            for u in alive.iter().filter(|u| u.aboard.is_some()) {
+                let cg = sim.units()[u.aboard.unwrap() as usize].group as usize;
+                match by_carrier.iter_mut().find(|(c, _)| *c == cg) {
+                    Some((_, v)) => v.push(u),
+                    None => by_carrier.push((cg, vec![u])),
+                }
+            }
+            for (cg, riders) in by_carrier {
+                let units = riders
+                    .iter()
+                    .map(|u| Placement {
+                        unit: type_id(u),
+                        at: [u.pos[0], u.pos[2]],
+                        facing_deg: facing(u.heading),
+                    })
+                    .collect();
+                let mut f = base(units, Some(group_name(cg)), riders[0]);
+                if on_foot.is_empty() {
+                    f.name = (!group.name.is_empty()).then(|| group.name.clone());
+                } else {
+                    f.name = None; // the on-foot part keeps the name
+                    f.orders.clear();
+                }
+                forces.push(f);
+            }
+        }
+        forces.extend(sim.reserves().iter().cloned());
+        let mut triggers: Vec<Trigger> = sim
+            .triggers()
+            .iter()
+            .filter(|t| t.fired_at.is_none() || t.trigger.repeat)
+            .map(|t| t.trigger.clone())
+            .collect();
+        for f in sim.flags() {
+            triggers.push(Trigger {
+                name: String::new(),
+                when: Condition::TimeS(0.0),
+                actions: vec![crate::sim::Action::SetFlag(f)],
+                repeat: false,
+            });
+        }
+        let light = sim.config().light;
+        Scenario {
+            id: id.to_string(),
+            name: name.to_string(),
+            description: format!("Saved at {:.0} s of game time.", sim.time()),
+            map,
+            centre,
+            duration_s: (duration_s - sim.time() as f32).max(60.0),
+            light: if light < 0.65 {
+                Light::Night
+            } else {
+                Light::Day
+            },
+            roe: SideRoe {
+                blue: settings(sim.team_roe(0)),
+                red: settings(sim.team_roe(1)),
+            },
+            forces,
+            triggers,
+            expect: Vec::new(),
+        }
+    }
+}
+
 /// Spawns one force: places it, gives its order, rules, script and name, and puts riders in the
 /// carriers of the force they're `mounted_in` (which must exist already). Returns the units.
 pub fn spawn_force(sim: &mut Sim, f: &Force) -> Result<Vec<u32>, String> {
     let heading = -f.facing_deg.to_radians();
-    let ids = match (&f.orbat, &f.unit) {
-        (Some(o), _) => sim.spawn_orbat(o, f.team, f.at[0], f.at[1], heading)?,
-        (_, Some(u)) => vec![sim.spawn(u, f.team, f.at[0], f.at[1], heading)?],
-        _ => return Err("give exactly one of \"orbat\" or \"unit\"".into()),
+    let ids = match (&f.orbat, &f.unit, f.units.is_empty()) {
+        (Some(o), None, true) => sim.spawn_orbat(o, f.team, f.at[0], f.at[1], heading)?,
+        (None, Some(u), true) => vec![sim.spawn(u, f.team, f.at[0], f.at[1], heading)?],
+        (None, None, false) => {
+            let list: Vec<(&str, f32, f32, f32)> = f
+                .units
+                .iter()
+                .map(|p| {
+                    (
+                        p.unit.as_str(),
+                        p.at[0],
+                        p.at[1],
+                        -p.facing_deg.to_radians(),
+                    )
+                })
+                .collect();
+            sim.spawn_group(f.team, &list)?
+        }
+        _ => return Err("give exactly one of \"orbat\", \"unit\" or \"units\"".into()),
     };
     let order = match f.order {
         ForceOrder::Hold => Order::Hold,
@@ -377,20 +559,55 @@ pub fn spawn_force(sim: &mut Sim, f: &Force) -> Result<Vec<u32>, String> {
     for &id in &ids {
         sim.order(id, order);
     }
-    let Some(&first) = ids.first() else {
-        return Ok(ids);
-    };
-    let group = sim.units()[first as usize].group;
-    if let Some(roe) = f.roe {
-        sim.set_group_roe(group, roe);
+    // A force can be several groups (a company's platoons): each gets the force's settings, and
+    // its moves shifted by where it stands in the force, so the platoons keep their places.
+    let mut groups: Vec<u32> = ids.iter().map(|i| sim.units()[*i as usize].group).collect();
+    groups.dedup();
+    for &g in &groups {
+        if let Some(roe) = f.roe {
+            sim.set_group_roe(g, roe);
+        }
+        if let Some(n) = &f.name {
+            sim.set_group_name(g, n);
+        }
+        sim.set_group_mode(g, f.strict, f.after_orders);
+        if !f.orders.is_empty() {
+            let members: Vec<[f32; 3]> = sim.groups()[g as usize]
+                .members
+                .iter()
+                .map(|m| sim.units()[*m as usize].pos)
+                .collect();
+            let n = members.len().max(1) as f32;
+            let off = if groups.len() > 1 {
+                [
+                    members.iter().map(|p| p[0]).sum::<f32>() / n - f.at[0],
+                    members.iter().map(|p| p[2]).sum::<f32>() / n - f.at[1],
+                ]
+            } else {
+                [0.0, 0.0]
+            };
+            let tasks = f
+                .orders
+                .iter()
+                .map(|t| match t {
+                    Task::Move {
+                        route,
+                        formation,
+                        until,
+                    } => Task::Move {
+                        route: route
+                            .iter()
+                            .map(|p| [p[0] + off[0], p[1] + off[1]])
+                            .collect(),
+                        formation: *formation,
+                        until: until.clone(),
+                    },
+                    t => t.clone(),
+                })
+                .collect();
+            sim.set_group_script(g, tasks)?;
+        }
     }
-    if !f.orders.is_empty() {
-        sim.set_group_script(group, f.orders.clone())?;
-    }
-    if let Some(n) = &f.name {
-        sim.set_group_name(group, n);
-    }
-    sim.set_group_mode(group, f.strict, f.after_orders);
     if let Some(n) = &f.mounted_in {
         // Fill the named force's carriers in turn.
         let carriers: Vec<u32> = sim
@@ -507,5 +724,140 @@ mod tests {
             json_schema(),
             "scenario.schema.json is stale: run `UPDATE_SCHEMAS=1 cargo test -p warsim`"
         );
+    }
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::{MapRef, Scenario};
+    use crate::catalogue::Catalogue;
+    use crate::{Heightfield, Sim, SimConfig};
+    use std::path::Path;
+
+    fn sim(seed: u64) -> Sim {
+        let cat = Catalogue::load_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/data/catalogue"),
+        )
+        .unwrap();
+        Sim::new(
+            SimConfig::default(),
+            Heightfield::flat(1501, 1501, 2.0, 0.0),
+            cat,
+            seed,
+        )
+    }
+
+    fn save_and_reload(s: &Sim) -> (Scenario, Sim) {
+        let snap = Scenario::snapshot(
+            s,
+            "save",
+            "Save",
+            MapRef::Flat { size_m: 3000.0 },
+            [0.0, 0.0],
+            900.0,
+        );
+        let json = serde_json::to_string_pretty(&snap).unwrap();
+        let back = Scenario::from_json(&json).unwrap_or_else(|e| panic!("{e}\n{json}"));
+        let mut s2 = sim(9);
+        back.apply(&mut s2).unwrap();
+        (back, s2)
+    }
+
+    const BATTLE: &str = r#"{"id":"b","name":"B","map":{"kind":"flat","size_m":3000},"centre":[0,0],"duration_s":900,
+      "roe":{"red":{"fire":"tight"}},
+      "forces":[
+        {"name":"ambush","orbat":"us_rifle_platoon","team":0,"at":[0,0],"facing_deg":90,"roe":{"max_range_m":250}},
+        {"name":"btrs","orbat":"ru_btr_platoon_vehicles","team":1,"at":[300,-600],"facing_deg":180,"strict":true,
+         "orders":[{"move":{"route":[[300,-400],[300,600]],"formation":"column"}},{"dismount":{}}]},
+        {"name":"squads","orbat":"ru_btr_platoon_dismounts","team":1,"at":[300,-650],"facing_deg":180,"mounted_in":"btrs",
+         "after_orders":"advance","orders":[{"hold":{"until":{"after_s":5}}}]},
+        {"name":"qrf","orbat":"us_tank_section","team":0,"at":[-500,0],"facing_deg":90,"reserve":true}],
+      "triggers":[
+        {"name":"sprung","when":{"area":{"centre":[300,0],"radius_m":80,"side":"red"}},"do":[{"activate":"qrf"}]},
+        {"name":"start","when":{"time_s":1},"do":[{"set_flag":"started"}]}]}"#;
+
+    #[test]
+    fn a_saved_battle_comes_back_as_it_was() {
+        let mut s = sim(1);
+        Scenario::from_json(BATTLE).unwrap().apply(&mut s).unwrap();
+        for _ in 0..(20.0 / 0.05) as usize {
+            s.step();
+        }
+        let (snap, s2) = save_and_reload(&s);
+        // Same units in action, in the same places.
+        let mut a: Vec<(String, [i32; 2])> = s
+            .units()
+            .iter()
+            .filter(|u| u.alive)
+            .map(|u| {
+                (
+                    s.types()[u.ty].id.clone(),
+                    [u.pos[0].round() as i32, u.pos[2].round() as i32],
+                )
+            })
+            .collect();
+        let mut b: Vec<(String, [i32; 2])> = s2
+            .units()
+            .iter()
+            .filter(|u| u.alive)
+            .map(|u| {
+                (
+                    s2.types()[u.ty].id.clone(),
+                    [u.pos[0].round() as i32, u.pos[2].round() as i32],
+                )
+            })
+            .collect();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b);
+        // Riders still in their carriers, the column still strict and on its way, the reserve held back.
+        let riders = |s: &Sim| s.units().iter().filter(|u| u.aboard.is_some()).count();
+        assert_eq!(riders(&s), 21);
+        assert_eq!(riders(&s2), 21);
+        let btrs = snap
+            .forces
+            .iter()
+            .find(|f| f.name.as_deref() == Some("btrs"))
+            .unwrap();
+        assert!(btrs.strict);
+        assert!(
+            matches!(btrs.orders.first(), Some(crate::sim::Task::Move { route, .. }) if route.len() <= 2)
+        );
+        assert!(
+            snap.forces
+                .iter()
+                .any(|f| f.reserve && f.name.as_deref() == Some("qrf"))
+        );
+        assert_eq!(snap.roe.red.fire, Some(crate::sim::Fire::Tight));
+        // The fired once-only trigger is gone, its flag kept; the other is still waiting.
+        assert!(snap.triggers.iter().any(|t| t.name == "sprung"));
+        assert!(!snap.triggers.iter().any(|t| t.name == "start"));
+        let mut s2 = s2;
+        s2.step();
+        assert!(s2.flag("started"), "flags come back");
+    }
+
+    #[test]
+    fn a_company_spawns_as_platoons_that_keep_their_places() {
+        let json = r#"{"id":"c","name":"C","map":{"kind":"flat","size_m":3000},"centre":[0,0],"duration_s":600,
+          "forces":[{"name":"coy","orbat":"us_rifle_company","team":0,"at":[0,0],"facing_deg":0,
+            "orders":[{"move":{"route":[[0,-400]]}}]}]}"#;
+        let mut s = sim(2);
+        let ids = Scenario::from_json(json).unwrap().apply(&mut s).unwrap();
+        assert_eq!(ids.len(), 108);
+        let mut groups: Vec<u32> = ids.iter().map(|i| s.units()[*i as usize].group).collect();
+        groups.dedup();
+        assert_eq!(groups.len(), 3, "three platoons, three groups");
+        let ends: Vec<[f32; 2]> = groups
+            .iter()
+            .map(|g| *s.groups()[*g as usize].script.route_ahead().last().unwrap())
+            .collect();
+        let spread = ends.iter().map(|e| e[0]).fold(f32::MIN, f32::max)
+            - ends.iter().map(|e| e[0]).fold(f32::MAX, f32::min);
+        assert!(
+            (spread - 600.0).abs() < 30.0,
+            "routes 300 m apart, as the platoons are: {ends:?}"
+        );
+        assert!(groups.iter().all(|g| s.groups()[*g as usize].name == "coy"));
     }
 }

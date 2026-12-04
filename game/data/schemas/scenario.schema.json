@@ -525,6 +525,13 @@
             "string",
             "null"
           ]
+        },
+        "units": {
+          "description": "Units placed one by one, as a single group (what the game saves); instead of `orbat` / `unit`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Placement"
+          }
         }
       },
       "additionalProperties": false,
@@ -688,6 +695,36 @@
           "type": "string",
           "const": "blue_first_shot"
         }
+      ]
+    },
+    "Placement": {
+      "description": "One unit of a force given unit by unit.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "Map metres.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "facing_deg": {
+          "description": "Compass bearing: 0 north, 90 east.",
+          "type": "number",
+          "format": "float"
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "at",
+        "facing_deg"
       ]
     },
     "RoeSettings": {

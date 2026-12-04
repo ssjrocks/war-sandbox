@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Orbat",
-  "description": "A formation template, e.g. a rifle platoon.",
+  "description": "A formation template, e.g. a rifle platoon, or a company made of platoons.",
   "type": "object",
   "properties": {
     "faction": {
@@ -22,8 +22,17 @@
       "type": "string",
       "default": ""
     },
-    "units": {
+    "subunits": {
+      "description": "Sub-formations, placed side by side across the frontage, each a group of its own.",
       "type": "array",
+      "items": {
+        "$ref": "#/$defs/OrbatSub"
+      }
+    },
+    "units": {
+      "description": "Units of the formation itself (a platoon's soldiers, a company's headquarters).",
+      "type": "array",
+      "default": [],
       "items": {
         "$ref": "#/$defs/OrbatEntry"
       }
@@ -34,7 +43,6 @@
     "id",
     "name",
     "faction",
-    "units",
     "frontage_m"
   ],
   "$defs": {
@@ -53,6 +61,25 @@
       "additionalProperties": false,
       "required": [
         "unit",
+        "count"
+      ]
+    },
+    "OrbatSub": {
+      "description": "Smaller formations inside a bigger one (a company's platoons), each its own group.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "orbat": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "orbat",
         "count"
       ]
     }

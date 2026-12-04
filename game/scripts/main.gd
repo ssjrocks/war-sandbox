@@ -17,6 +17,7 @@ extends Node3D
 ##   --fog=0|1            start in the fog-of-war view of Blue (0) or Red (1)
 ##   --look=X,Z,YAW,PITCH,DIST  with --bench: camera at a free spot (map metres, degrees, metres)
 ##   --ui-test            drive the controls with input events and check the results (tests/ui_test.gd)
+##   --scenario=PATH      start from a scenario file (a real map) instead of the demo
 
 const DEFAULT_MAP := "suwalki_4km"
 const SPEEDS := [0.25, 1.0, 2.0, 4.0]
@@ -34,6 +35,10 @@ var ui: SandboxUi
 var tracers: MultiMesh
 var opts := {}
 var catalogue_errors := PackedStringArray()
+## A scenario to start from after a reload (Load): its JSON text.
+static var pending_scenario := ""
+var map_name := DEFAULT_MAP
+var scenario := {}  ## the scenario this battle started from (its name, centre and length)
 
 var tick_s := 0.05
 var accumulator := 0.0
@@ -59,14 +64,33 @@ func _ready() -> void:
 		if not ClassDB.class_exists(cls):
 			push_error("%s native extension is not loaded" % cls)
 			return
-	var map_name: String = opts.get("map", DEFAULT_MAP)
+	map_name = opts.get("map", DEFAULT_MAP)
+	var text := pending_scenario
+	pending_scenario = ""
+	if opts.has("scenario") and text == "":
+		text = FileAccess.get_file_as_string(String(opts["scenario"]))
+	if text != "":
+		var problem := _check_scenario(text)
+		if problem != "":
+			push_error("scenario: " + problem)
+			text = ""
+		else:
+			scenario = JSON.parse_string(text)
+			map_name = String(scenario["map"]["name"])
 	var data := BattleMap.load_data(map_name)
 	if data.is_empty():
 		push_error("can't load map " + map_name)
 		return
 	sim = _new_sim(data)
-	if not opts.has("empty"):
+	if text != "":
+		var errs: PackedStringArray = sim.spawn_scenario(text)
+		for e in errs:
+			push_error("scenario: " + e)
+		print("SCENARIO %s: %d units on %s%s" % [scenario.get("name", "?"), sim.unit_count(), map_name,
+			"" if errs.is_empty() else " (with errors)"])
+	elif not opts.has("empty"):
 		DemoBattle.spawn(sim)
+		scenario = DemoBattle.data()
 	if opts.has("warmup"):
 		sim.step(int(float(opts["warmup"]) / tick_s))
 		sim.take_events()
@@ -118,6 +142,13 @@ func _ready() -> void:
 	ui.speed_requested.connect(_set_speed)
 	cmd.placing_changed.connect(ui.set_hint)
 	cmd.selection_changed.connect(func(_n: int) -> void: _refresh_roe())
+	ui.save_requested.connect(func(path: String) -> void:
+		var problem := save_scenario(path)
+		ui.show_message(("Saved " + path.get_file()) if problem == "" else ("Couldn't save: " + problem)))
+	ui.load_requested.connect(func(path: String) -> void:
+		var problem := load_scenario(path)
+		if problem != "":
+			ui.show_message("Couldn't load: " + problem))
 	ui.roe_requested.connect(func(fire: int, max_range: float, retreat: float) -> void:
 		sim.set_roe(cmd._alive_selected(), fire, max_range, retreat)
 		_refresh_roe())
@@ -209,6 +240,54 @@ func _process(delta: float) -> void:
 		["", " · view: what Blue sees", " · view: what Red sees"][views.fog_team + 1]])
 	if opts.has("bench"):
 		_bench_frame(delta)
+
+
+## Where cameras look first: the scenario's centre (the demo's with --empty).
+func _centre() -> Vector3:
+	var c: Array = scenario.get("centre", DemoBattle.data().get("centre", [0.0, 0.0]))
+	return Vector3(float(c[0]), 0.0, float(c[1]))
+
+
+## Why scenario JSON can't be played here ("" if it can): it must parse and be on a real map.
+func _check_scenario(text: String) -> String:
+	var d: Variant = JSON.parse_string(text)
+	if not d is Dictionary or not d.has("forces"):
+		return "not a scenario file"
+	var m: Variant = d.get("map", {})
+	if not m is Dictionary or m.get("kind", "") != "real":
+		return "only scenarios on a real map can be played in the game (flat ones are for the battle runner)"
+	if BattleMap.load_data(String(m.get("name", ""))).is_empty():
+		return "no map called '%s'" % m.get("name", "")
+	return ""
+
+
+## Saves the battle as it stands as a scenario file; returns a problem, or "".
+func save_scenario(path: String) -> String:
+	var c: Array = scenario.get("centre", [0.0, 0.0])
+	var name := path.get_file().get_basename()
+	var text: String = sim.snapshot_json(name, map_name, Vector2(float(c[0]), float(c[1])),
+		float(scenario.get("duration_s", 3600.0)))
+	if text == "":
+		return "no battle to save"
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return error_string(FileAccess.get_open_error())
+	f.store_string(text)
+	f.close()
+	return ""
+
+
+## Starts a battle from a scenario file (the scene reloads); returns a problem, or "" if it's on.
+func load_scenario(path: String) -> String:
+	var text := FileAccess.get_file_as_string(path)
+	if text == "":
+		return "can't read " + path
+	var problem := _check_scenario(text)
+	if problem != "":
+		return problem
+	pending_scenario = text
+	get_tree().reload_current_scene.call_deferred()
+	return ""
 
 
 ## Scenario triggers: their messages on screen, the timeline, and the end of the battle.
@@ -317,7 +396,7 @@ func _build_environment() -> void:
 
 ## Camera presets around the demo battle (yaw 0 looks north; negative yaw looks from the west).
 func _camera_view(name: String) -> void:
-	var c := DemoBattle.centre()
+	var c := _centre()
 	match name:
 		"overview":
 			cam.look_from(c, 0.0, deg_to_rad(38.0), 950.0)

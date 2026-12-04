@@ -1,0 +1,19 @@
+{
+  "id": "ru_tank_company",
+  "name": "Russian tank company (10 T-90M)",
+  "faction": "ru",
+  "subunits": [
+    {
+      "orbat": "ru_tank_platoon",
+      "count": 3
+    }
+  ],
+  "units": [
+    {
+      "unit": "t_90m",
+      "count": 1
+    }
+  ],
+  "frontage_m": 900,
+  "notes": "Three platoons of three and the company commander's tank behind."
+}

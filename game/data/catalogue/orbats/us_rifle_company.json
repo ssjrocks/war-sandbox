@@ -1,0 +1,13 @@
+{
+  "id": "us_rifle_company",
+  "name": "US rifle company (3 platoons)",
+  "faction": "nato",
+  "subunits": [
+    {
+      "orbat": "us_rifle_platoon",
+      "count": 3
+    }
+  ],
+  "frontage_m": 900,
+  "notes": "Three rifle platoons side by side; company headquarters and weapons not modelled."
+}

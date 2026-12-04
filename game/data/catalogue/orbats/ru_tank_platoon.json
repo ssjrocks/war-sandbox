@@ -1,0 +1,12 @@
+{
+  "id": "ru_tank_platoon",
+  "name": "Russian tank platoon (3 T-90M)",
+  "faction": "ru",
+  "units": [
+    {
+      "unit": "t_90m",
+      "count": 3
+    }
+  ],
+  "frontage_m": 250
+}

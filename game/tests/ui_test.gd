@@ -292,6 +292,17 @@ func _run() -> void:
 	await _key(KEY_TAB)
 	_check(not ui._panel.visible, "Tab hides the panel")
 
+	# Save: the battle as it stands goes to a scenario file the game can start from again.
+	var save_path := "user://ui_test_save.json"
+	var problem: String = main.save_scenario(save_path)
+	_check(problem == "", "save writes the file (%s)" % problem)
+	var saved := FileAccess.get_file_as_string(save_path)
+	var parsed: Variant = JSON.parse_string(saved)
+	_check(parsed is Dictionary and (parsed["forces"] as Array).size() >= 3, "the save lists the forces")
+	_check(main._check_scenario(saved) == "", "and the game would load it (%s)" % main._check_scenario(saved))
+	_check(main._check_scenario('{"map": {"kind": "flat", "size_m": 100}, "forces": []}') != "", "flat maps are refused")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
 	# A trigger ends the battle: the result shows and the clock stops.
 	if main.paused:
 		await _key(KEY_SPACE)
