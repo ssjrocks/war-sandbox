@@ -2,6 +2,26 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-04: Phase 3 step 6, spectator v1
+
+Code: `game/scripts/ui/rts_camera.gd` (follow, orbit, free flight), `game/scripts/ui/spectator_overlay.gd`, the
+binding's `side_summary`.
+- **Keys**:
+  - T follows the first selected unit; the focus eases onto it, and panning hands control back.
+  - O turns a slow orbit on or off; it works with follow.
+  - C switches to a free camera: WASD flies along the view (faster the higher it is), Q/E turns, R/F looks up and
+    down, the wheel climbs and descends, and middle-drag looks around. C again returns to orbiting what's straight
+    ahead.
+- **Slow motion**: 0.1× (key 0, and a button). Keys 1 to 4 still mean 0.25×, 1×, 2×, 4×.
+- **Overlays**:
+  - L labels the 60 units in action nearest the camera (within 900 m, hidden by fog of war as their markers are)
+    with name and activity, above their map marker.
+  - I shows each side's units in action out of those placed, fighting, vehicles left and rounds fired.
+- Ctrl shortcuts no longer reach the game's single-key commands (Ctrl+C was also switching to the free camera).
+- Found by looking at the screenshots, not by the tests: a Control sized by `set_anchors_preset` alone keeps zero
+  offsets and draws from the corner. The status panel sat cut off at the top left until it used
+  `set_anchors_and_offsets_preset`.
+
 ## 2026-12-04: Phase 3 step 5, editor tools (second part): triggers in the game
 
 Code: `game/scripts/ui/trigger_editor.gd`; area painting in `commander.gd`; `Sim::add_trigger` / `remove_trigger` and

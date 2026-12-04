@@ -22,7 +22,8 @@ const ROE_RETREATS := [1.0, 0.5, 0.25]
 const HELP := """Camera: WASD pan · Q/E turn · R/F tilt · wheel zoom · middle-drag orbit (Shift: pan)
 Units: left click / drag to select · right click to move (Shift: add a waypoint) · H hold · G advance · M get in · U get out · Esc deselect
 Edit: drag to place facing · right-drag a route · Del remove · Ctrl+C/V copy, paste · [ ] turn · Ctrl+Z/Y undo, redo
-Time: Space pause · 1 slow · 2 normal · 3 fast · 4 faster · Tab hides the panel · V fog of war"""
+Time: Space pause · 0 slow motion · 1 slow · 2 normal · 3 fast · 4 faster · Tab hides the panel · V fog of war
+Watch: T follow the selection · O orbit · C free camera · L unit labels · I side status"""
 
 ## Where the Save and Load dialogs open.
 const SCENARIO_DIR := "user://scenarios"
@@ -108,7 +109,7 @@ func _build_top_bar() -> void:
 	_clock = Label.new()
 	_clock.custom_minimum_size = Vector2(90, 0)
 	row.add_child(_clock)
-	var names := ["Pause", "0.25×", "1×", "2×", "4×"]
+	var names := ["Pause", "0.1×", "0.25×", "1×", "2×", "4×"]
 	for k in names.size():
 		var b := Button.new()
 		b.text = names[k]

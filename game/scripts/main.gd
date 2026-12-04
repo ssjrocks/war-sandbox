@@ -20,7 +20,7 @@ extends Node3D
 ##   --scenario=PATH      start from a scenario file (a real map) instead of the demo
 
 const DEFAULT_MAP := "suwalki_4km"
-const SPEEDS := [0.25, 1.0, 2.0, 4.0]
+const SPEEDS := [0.1, 0.25, 1.0, 2.0, 4.0]  ## 0 = slow motion; keys 1-4 are the rest
 const MAX_TICKS_PER_FRAME := 10
 const TRACER_LENGTH := 12.0
 
@@ -47,7 +47,8 @@ var time_scale := 1.0
 var paused := false
 var _outcome_shown := false
 var _inspect_in := 0.0  ## the inspector refreshes a few times a second
-var speed_index := 1
+var speed_index := 2
+var overlay: SpectatorOverlay
 # Bench bookkeeping
 var bench_time := 0.0
 var frame_ms: PackedFloat32Array = []
@@ -164,7 +165,13 @@ func _ready() -> void:
 		_refresh_roe())
 	if not catalogue_errors.is_empty():
 		ui.set_hint("Catalogue problems: " + "; ".join(catalogue_errors))
-	_set_speed(SPEEDS.find(float(opts.get("speed", "1"))) if opts.has("speed") else 1)
+	_set_speed(SPEEDS.find(float(opts.get("speed", "1"))) if opts.has("speed") else 2)
+	overlay = SpectatorOverlay.new()
+	ui.add_child(overlay)
+	overlay.setup(sim, cam, views)
+	cam.follow = func() -> Vector3:
+		var sel: PackedInt32Array = cmd._alive_selected()
+		return sim.unit_positions()[sel[0]] if not sel.is_empty() else Vector3.INF
 	if opts.has("bench"):
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		if opts.has("look"):
@@ -345,11 +352,25 @@ func _side_status(name: String, team: int) -> String:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
+		if (e as InputEventKey).ctrl_pressed or (e as InputEventKey).meta_pressed:
+			return  # Ctrl shortcuts belong to the editor (commander.gd)
 		match (e as InputEventKey).keycode:
 			KEY_SPACE:
 				_set_speed(-1)
+			KEY_0:
+				_set_speed(0)  # slow motion
 			KEY_1, KEY_2, KEY_3, KEY_4:
-				_set_speed((e as InputEventKey).keycode - KEY_1)
+				_set_speed((e as InputEventKey).keycode - KEY_1 + 1)
+			KEY_T:
+				cam.following = not cam.following and not cmd._alive_selected().is_empty()
+			KEY_O:
+				cam.orbiting = not cam.orbiting
+			KEY_C:
+				cam.set_free(not cam.free)
+			KEY_L:
+				overlay.labels = not overlay.labels
+			KEY_I:
+				overlay.stats = not overlay.stats
 			KEY_TAB:
 				ui.toggle_panel()
 			KEY_V:
@@ -357,7 +378,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				views.fog_team = (views.fog_team + 2) % 3 - 1
 
 
-## index 0..3 = SPEEDS, -1 = toggle pause.
+## index into SPEEDS, -1 = toggle pause.
 func _set_speed(index: int) -> void:
 	if index < 0:
 		paused = not paused

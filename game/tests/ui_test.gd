@@ -138,6 +138,8 @@ func _run() -> void:
 	_check(is_equal_approx(main.time_scale, 0.25), "1 = 0.25x")
 	await _key(KEY_4)
 	_check(is_equal_approx(main.time_scale, 4.0), "4 = 4x")
+	await _key(KEY_0)
+	_check(is_equal_approx(main.time_scale, 0.1), "0 = slow motion 0.1x")
 	await _key(KEY_2)
 	_check(is_equal_approx(main.time_scale, 1.0), "2 = 1x")
 	await _key(KEY_SPACE)
@@ -406,6 +408,47 @@ func _run() -> void:
 	_check(main.views.fog_team == 1, "V again: what Red sees")
 	await _key(KEY_V)
 	_check(main.views.fog_team == -1, "V again: everything")
+
+	# Spectating: follow, orbit, free flight, unit labels, side status.
+	cmd._set_selection(tanks)
+	await _key(KEY_T)
+	_check(cam.following, "T follows the selection")
+	await _seconds(1.0)
+	var tank_at: Vector3 = sim.unit_positions()[tanks[0]]
+	_check(Vector2(cam.focus.x - tank_at.x, cam.focus.z - tank_at.z).length() < 30.0,
+		"the camera moved onto the tank (%.0f m off)" % Vector2(cam.focus.x - tank_at.x, cam.focus.z - tank_at.z).length())
+	var y0: float = cam.yaw
+	await _key(KEY_O)
+	await _seconds(0.5)
+	_check(cam.orbiting and cam.yaw > y0, "O orbits")
+	await _key(KEY_O)
+	await _key(KEY_C)
+	_check(cam.free and not cam.following, "C: free camera")
+	var flew_from: Vector3 = cam.position
+	var w := InputEventKey.new()
+	w.keycode = KEY_W
+	w.physical_keycode = KEY_W
+	w.pressed = true
+	Input.parse_input_event(w)
+	await _seconds(0.3)
+	w = w.duplicate() as InputEventKey
+	w.pressed = false
+	Input.parse_input_event(w)
+	await _frames(2)
+	_check(cam.position.distance_to(flew_from) > 5.0, "W flies forward (%.0f m)" % cam.position.distance_to(flew_from))
+	await _key(KEY_C)
+	_check(not cam.free, "C again: back to the orbit camera")
+	cam.look_from(Vector3(tank_at.x, 0.0, tank_at.z + 40.0), 0.0, deg_to_rad(35.0), 90.0)
+	await _key(KEY_L)
+	await _key(KEY_I)
+	await _seconds(0.4)
+	_check(main.overlay.label_count() > 0, "L labels the units near the camera (%d)" % main.overlay.label_count())
+	_check(main.overlay._panel.visible and main.overlay._panel.text.contains("Blue:"), "I shows each side's status")
+	await _shot("spectator")
+	await _key(KEY_L)
+	await _key(KEY_I)
+	cam.look_from(spot, 0.0, deg_to_rad(60.0), 260.0)
+	await _frames(3)
 
 	# Placing can be cancelled; Tab hides the panel.
 	ui._list.item_clicked.emit(0, Vector2.ZERO, MOUSE_BUTTON_LEFT)
