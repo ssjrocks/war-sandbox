@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_expected_sha256()
 	_test_map_dressing()
 	_test_far_terrain()
+	_test_bundled_maps()
 	print("TESTS OK %d" % _count if _failures == 0 else "TESTS FAILED %d of %d" % [_failures, _count])
 	quit(0 if _failures == 0 else 1)
 
@@ -188,6 +189,38 @@ func _test_map_dressing() -> void:
 		floating += int(float(wa["level"]) > shore + 0.5)  # 0.25 m, plus nearest vs bilinear ground
 	_check(floating == 0, "water levels sit at their shores (%d too high)" % floating)
 	d.free()
+
+
+## Every map the game ships loads whole: heights and the sim's layers, a place for the credits, all
+## its Terrain3D regions, its far terrain, and its trees and buildings.
+func _test_bundled_maps() -> void:
+	var names := PackedStringArray()
+	for n in DirAccess.get_directories_at(BattleMap.MAPS):
+		if FileAccess.file_exists(BattleMap.MAPS + n + "/meta.json"):
+			names.append(n)
+	_check(names.size() >= 3, "three or more maps ship (%s)" % ", ".join(names))
+	for n in names:
+		var data := BattleMap.load_data(n)
+		if data.is_empty():
+			_check(false, "map %s loads" % n)
+			continue
+		var meta: Dictionary = data["meta"]
+		_check(data.has("obstacles") and data.has("going"), "%s has obstacles and going" % n)
+		_check(String(meta.get("place", "")) != "" and BattleMap.credits(meta).begins_with("Map: " + meta["place"]),
+			"%s credits say where it is" % n)
+		var regions := 0
+		for f in DirAccess.get_files_at(BattleMap.MAPS + n + "/terrain"):
+			regions += int(f.get_extension() == "res")
+		var side := roundi(float(meta["size_m"]) / (1024.0 * float(meta["cell_m"])))
+		_check(regions == side * side, "%s has all %d terrain regions (%d)" % [n, side * side, regions])
+		var f := FarTerrain.new()
+		_check(f.build(BattleMap.MAPS + n, meta) and f.cells_drawn > 0, "%s far terrain builds" % n)
+		f.free()
+		var d := MapDressing.new()
+		d.build(BattleMap.MAPS + n, meta, data["heights"])
+		_check(d.tree_count == int(meta["trees"]["count"]) and d.building_count > 1000 and d.road_count > 300,
+			"%s dressed (%d trees, %d buildings, %d roads)" % [n, d.tree_count, d.building_count, d.road_count])
+		d.free()
 
 
 func _test_far_terrain() -> void:

@@ -14,7 +14,7 @@ Russia battle runs on it.
 | 2. Godot map loader: land-cover splat textures, vegetation, roads, water, buildings, walls, fences, power lines, bridges | Done: bare ground, colour map, trees, buildings, roads, bridges, lakes and rivers, walls, fences, hedges, power lines (`map_dressing.gd`) |
 | 3. Sim map data: line of sight through buildings and forest, road graph and pathfinding, cover points | Done: line of sight and rounds through woods and buildings (`obstacles.u8`); going (`going.u8`), A* paths round buildings, woods and water, road marches (`"roads": true`), cover that counts woods |
 | 4. Far terrain from a low-resolution DEM; optional 3D Tiles globe | Done: 23 km of DEM round the map, coloured by woods and water, joined to the map's edge by a collar (`far_terrain.gd`); no 3D Tiles (it needs a token in every copy) |
-| 5. First real maps: an 8 × 8 km rural box in the Suwałki Gap, then a town map | |
+| 5. First real maps: an 8 × 8 km rural box in the Suwałki Gap, then a town map | Done: `budzisko_8km` (Szypliszki to the Budzisko border crossing on the Via Baltica) and `suwalki_town_4km` (central Suwałki), each made by one command (`tools/mapforge/make_map.py`); battles `szypliszki_via_baltica` and `suwalki_west_end` |
 | 6. Damage and fortification tools: craters, ruins, wrecks, trenches, obstacles, minefields | Done: craters, shell holes, trenches, dragon's teeth, ruins, wrecks and minefields in a scenario's `works` (`sim/works.rs`), drawn on the map (`works_view.gd`) and placed with the Works editor; mines set off, sides learn fields and plan round them |
 | 7. Release v0.4.0 | |
 
@@ -37,8 +37,8 @@ built in-game, saved and reloaded.
 | 7. Release v0.3.0 (v0.2.x releases along the way) | Done: v0.3.0 |
 
 **Open from Phase 3** (none block Phase 4):
-- "A company attack on a village" needs buildings, which come with Phase 4's real maps. The convoy ambush can be
-  built, saved and reloaded in the game (and `game/data/scenarios/convoy_sejny.json` is one).
+- "A company attack on a village": `game/data/scenarios/suwalki_west_end.json` (Phase 4's town map). The convoy
+  ambush can be built, saved and reloaded in the game (and `game/data/scenarios/convoy_sejny.json` is one).
 - The in-game trigger editor makes one condition and one action per trigger; combined conditions, orders and
   reserves still need the scenario file.
 - Riders can't fire from their carriers; there's no in-game menu of the bundled scenarios (use `--scenario=`).
@@ -87,7 +87,8 @@ Releases follow [RELEASING.md](RELEASING.md).
 ## Battle statistics
 
 `cargo run --release -p warsim --bin battle -- --runs 20 --check ../game/data/scenarios/regression/*.json
-../game/data/scenarios/demo_sejny.json` (from `native/`) plays each scenario 20 times and checks its `expect`
+../game/data/scenarios/demo_sejny.json ../game/data/scenarios/szypliszki_via_baltica.json
+../game/data/scenarios/suwalki_west_end.json` (from `native/`) plays each scenario 20 times and checks its `expect`
 ranges; CI runs exactly this. Add `--json out.json` for per-run numbers, or `--trace 30` to watch one run's groups
 (tactic, position, morale, suppression) every 30 s. When a model change moves a
 statistic on purpose, update the scenario's range in the same commit and say why.
@@ -119,6 +120,21 @@ crossfire, tanks; or `--look=X,Z,YAW,PITCH,DIST`; `--fog=0|1` for a side's view)
 - MinGW-w64, git-lfs: apt.
 - mapforge Python venv: `tools/mapforge/.venv` (rasterio, numpy, pyproj); recreate with
   `python3 -m venv tools/mapforge/.venv && tools/mapforge/.venv/bin/pip install rasterio numpy pyproj`.
+
+## Making a new map
+
+One command makes a playable map from a box (downloads the DEM tiles, OSM and WorldCover it needs; several GB of
+memory at 8 km, so run it under `heavy`), then add its files to `assets/MANIFEST.csv`:
+
+```bash
+tools/mapforge/.venv/bin/python -I tools/mapforge/make_map.py --name budzisko_8km --lat 54.272 --lon 23.09 \
+    --size 8192 --place "Szypliszki and the Budzisko border crossing, Poland"
+tools/mapforge/.venv/bin/python -I tools/mapforge/make_map.py --name suwalki_town_4km --lat 54.0991 \
+    --lon 22.9279 --size 4096 --place "Suwałki, Poland"
+godot --path game -- --map=budzisko_8km           # play it (or a scenario on it)
+```
+
+`--from STEP` reruns from a step (dem, features, ground, far, preview, import).
 
 ## Regenerating local data (all gitignored)
 

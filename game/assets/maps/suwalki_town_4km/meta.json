@@ -1,0 +1,185 @@
+{
+  "name": "suwalki_town_4km",
+  "place": "Suwa\u0142ki, Poland",
+  "centre_lat": 54.0991,
+  "centre_lon": 22.9279,
+  "size_m": 4096.0,
+  "cell_m": 2.0,
+  "width": 2048,
+  "depth": 2048,
+  "origin_x": -2048.0,
+  "origin_z": -2048.0,
+  "height_min": 155.8491973876953,
+  "height_max": 187.09950256347656,
+  "height_mean": 171.1937255859375,
+  "missing_samples": 0,
+  "crs": "+proj=tmerc +lat_0=54.0991 +lon_0=22.9279 +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs=True",
+  "vertical_datum": "EGM2008 (Copernicus DEM)",
+  "surface": "DTM: forest canopy and buildings taken off by mapforge's ground.py (canopy.u8 holds what was)",
+  "sources": [
+    "Copernicus_DSM_COG_10_N54_00_E022_00_DEM.tif"
+  ],
+  "attribution": "Elevation: Copernicus DEM GLO-30, produced using Copernicus WorldDEM-30 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+  "created": "2026-12-05T00:21:45+00:00",
+  "checks": [
+    {
+      "x": -2.0,
+      "z": -2.0,
+      "h": 170.1874237060547
+    },
+    {
+      "x": -1026.0,
+      "z": -1026.0,
+      "h": 171.37876892089844
+    },
+    {
+      "x": 1022.0,
+      "z": -1026.0,
+      "h": 178.86227416992188
+    },
+    {
+      "x": -1026.0,
+      "z": 1022.0,
+      "h": 176.50209045410156
+    },
+    {
+      "x": 1022.0,
+      "z": 1022.0,
+      "h": 167.1186065673828
+    },
+    {
+      "x": 1636.0,
+      "z": -1640.0,
+      "h": 167.126953125
+    }
+  ],
+  "landcover": {
+    "file": "landcover.u8",
+    "cell_m": 4.0,
+    "width": 1024,
+    "depth": 1024,
+    "origin_x": -2048.0,
+    "origin_z": -2048.0,
+    "classes": {
+      "10": "trees",
+      "20": "shrubs",
+      "30": "grass",
+      "40": "crops",
+      "50": "built-up",
+      "60": "bare",
+      "70": "snow",
+      "80": "water",
+      "90": "wetland",
+      "95": "mangroves",
+      "100": "moss"
+    },
+    "source": "ESA WorldCover 10 m 2021 v200",
+    "shares": {
+      "10": 0.136,
+      "30": 0.268,
+      "40": 0.157,
+      "50": 0.423,
+      "60": 0.007,
+      "80": 0.009,
+      "90": 0.0
+    }
+  },
+  "features": {
+    "file": "features.json",
+    "counts": {
+      "roads": 4325,
+      "rails": 77,
+      "buildings": 8227,
+      "water": 16,
+      "waterways": 19,
+      "barriers": 527,
+      "power": 8,
+      "woods": 81,
+      "landuse": 2298
+    },
+    "osm_fetched": "2026-12-05"
+  },
+  "attribution_more": [
+    "Land cover: \u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, licensed CC BY 4.0",
+    "Map features: \u00a9 OpenStreetMap contributors, available under the Open Database Licence (ODbL 1.0), https://www.openstreetmap.org/copyright"
+  ],
+  "canopy": {
+    "file": "canopy.u8",
+    "scale_m": 0.25,
+    "note": "surface minus ground, quarter metres"
+  },
+  "colour": {
+    "file": "colour.png",
+    "note": "Terrain3D colour map: RGB tint (grass white), alpha 0.5"
+  },
+  "obstacles": {
+    "file": "obstacles.u8",
+    "encoding": "kind << 6 | height_m; kind 0 open, 1 woods, 2 building",
+    "woods_share": 0.005,
+    "building_share": 0.0845
+  },
+  "going": {
+    "file": "going.u8",
+    "encoding": "0 open, 1 road, 2 track, 3 water, 4 wetland",
+    "shares": {
+      "road": 0.067,
+      "track": 0.0067,
+      "water": 0.0124,
+      "wetland": 0.0036
+    }
+  },
+  "trees": {
+    "file": "trees.f32",
+    "count": 1631,
+    "spacing_m": 7.0,
+    "note": "float32 x, z, height (metres) per tree"
+  },
+  "ground_stats": {
+    "not_ground_share": 0.359,
+    "canopy_mean_trees_m": 0.6,
+    "canopy_mean_buildings_m": 0.4,
+    "canopy_mean_open_m": 0.0
+  },
+  "far": {
+    "file": "far.f32",
+    "size_m": 21888.0,
+    "cell_m": 64.0,
+    "width": 342,
+    "depth": 342,
+    "origin_x": -10944.0,
+    "origin_z": -10944.0,
+    "height_min": 130.5,
+    "height_max": 290.4,
+    "note": "surface model (forest and buildings included), averaged; for the view beyond the map only",
+    "cover": {
+      "file": "far_cover.u8",
+      "classes": {
+        "0": "open",
+        "1": "woods",
+        "2": "water"
+      },
+      "note": "from the DEM alone: roughness and height over the surroundings; water dead flat",
+      "score_on_map": {
+        "woods": {
+          "precision": 0.13,
+          "recall": 0.07
+        },
+        "water": {
+          "precision": 1.0,
+          "recall": 0.24
+        }
+      }
+    },
+    "collar": {
+      "file": "far_collar.f32",
+      "cell_m": 16.0,
+      "width": 257,
+      "depth": 257,
+      "origin_x": -2048.0,
+      "origin_z": -2048.0,
+      "band_m": 256.0,
+      "drop_m": 0.3,
+      "note": "the map's lowest ground within one cell, less drop_m: drawn under the map's edge"
+    }
+  }
+}

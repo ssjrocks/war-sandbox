@@ -9,8 +9,9 @@
 //!   it wears off over seconds. Suppressed soldiers go prone, won't advance, aim worse and fire less;
 //!   pinned ones don't fire at all.
 //! - **Morale** belongs to the group (an ORBAT spawned together): casualties and sustained suppression
-//!   lower it, quiet raises it. Shaken groups hold; broken groups run to a rally point away from the
-//!   enemy and come back to the fight once they recover.
+//!   lower it, quiet raises it, but never above what the group's remaining strength allows (below half
+//!   strength the ceiling falls). Shaken groups hold; broken groups run to a rally point away from the
+//!   enemy and come back to the fight once they recover, if enough of them are left.
 //! - **Cover**: soldiers in a fight look around every few seconds for a spot nearby where the ground
 //!   hides their body from the enemy they face but lets them see it, and crawl there.
 
@@ -115,6 +116,10 @@ pub struct InfantryConfig {
     pub recovery: f32,
     /// Seconds without casualties (and little suppression) before morale recovers.
     pub quiet_after: f32,
+    /// A group with less than this share of its strength still in action can't hold its morale above
+    /// its share over this one (a group at a fifth of its strength, 0.4 of the most): what's left of a
+    /// shattered group is shaken at best, and a remnant breaks for good.
+    pub full_morale_share: f32,
     /// Morale at or below which a group is shaken / broken, and at or above which a broken one rallies.
     pub shaken_below: f32,
     pub broken_below: f32,
@@ -141,6 +146,7 @@ impl Default for InfantryConfig {
             suppression_drain: 0.005,
             recovery: 0.01,
             quiet_after: 20.0,
+            full_morale_share: 0.5,
             shaken_below: 0.5,
             broken_below: 0.25,
             rally_above: 0.45,
@@ -278,7 +284,9 @@ impl Sim {
             if quiet {
                 group.morale += cfg.recovery * dt;
             }
-            group.morale = group.morale.clamp(0.0, 1.0);
+            let share = n as f32 / group.start_strength.max(n) as f32;
+            let ceiling = (share / cfg.full_morale_share).min(1.0);
+            group.morale = group.morale.clamp(0.0, ceiling);
             let was = group.state;
             group.state = match was {
                 Morale::Broken if group.morale >= cfg.rally_above => Morale::Shaken,

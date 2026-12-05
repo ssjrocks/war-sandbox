@@ -6,13 +6,18 @@ extends Node3D
 
 const MAPS := "res://assets/maps/"
 const TEXTURES := "res://assets/textures/terrain/"
-const CREDITS := "Map: around Sejny, Poland. Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA. Land cover: ESA WorldCover 2021 (CC BY 4.0). Map data © OpenStreetMap contributors (ODbL). Textures: ambientCG (CC0)."
+const CREDITS := "Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA. Land cover: ESA WorldCover 2021 (CC BY 4.0). Map data © OpenStreetMap contributors (ODbL). Textures: ambientCG (CC0)."
 
 var meta: Dictionary
 var heights: PackedFloat32Array
 var terrain: Terrain3D
 var dressing: MapDressing
 var far: FarTerrain
+
+
+## The on-screen credits line for a map: where it is (its meta.json "place"), then the data's credits.
+static func credits(map_meta: Dictionary) -> String:
+	return "Map: %s. %s" % [map_meta.get("place", map_meta.get("name", "?")), CREDITS]
 
 
 ## {"meta": Dictionary, "heights": PackedFloat32Array}, or {} if the map is missing or incomplete.

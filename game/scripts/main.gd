@@ -2,12 +2,12 @@
 extends Node3D
 ## The sandbox: a real-world map, units from the catalogue, the Rust simulation, and the controls
 ## to add units, give orders and run time faster or slower. Starts with a demo battle (a NATO and a
-## Russian platoon with two tanks each, advancing) unless --empty is given.
+## Russian platoon with two tanks each, advancing) unless --empty is given or the map is another.
 ##
 ## User arguments (after `--` on the command line):
 ##   --smoke-test         load everything and fight briefly without rendering, print SMOKE OK/FAIL
 ##   --empty              start with no units
-##   --map=NAME           map under res://assets/maps/ (default suwalki_4km)
+##   --map=NAME           map under res://assets/maps/ (default suwalki_4km; others start empty)
 ##   --bench=S            run S seconds with vsync off, print a BENCH line, quit
 ##   --screenshot=PATH    with --bench: save a PNG of the last frame
 ##   --view=NAME          with --bench: camera preset (overview, tanks, infantry)
@@ -96,7 +96,7 @@ func _ready() -> void:
 			push_error("scenario: " + e)
 		print("SCENARIO %s: %d units on %s%s" % [scenario.get("name", "?"), sim.unit_count(), map_name,
 			"" if errs.is_empty() else " (with errors)"])
-	elif not opts.has("empty"):
+	elif not opts.has("empty") and map_name == DEFAULT_MAP:  # the demo is laid out for its map
 		DemoBattle.spawn(sim)
 		scenario = DemoBattle.data()
 	if opts.has("warmup"):
@@ -145,7 +145,7 @@ func _ready() -> void:
 	_camera_view("start")
 	ui = SandboxUi.new()
 	add_child(ui)
-	ui.setup(sim.catalogue_units(), sim.catalogue_orbats(), BattleMap.CREDITS)
+	ui.setup(sim.catalogue_units(), sim.catalogue_orbats(), BattleMap.credits(data["meta"]))
 	cmd = Commander.new()
 	add_child(cmd)
 	cmd.setup(sim, cam, views, h, ui)
@@ -307,9 +307,10 @@ func _process(delta: float) -> void:
 		_bench_frame(delta)
 
 
-## Where cameras look first: the scenario's centre (the demo's with --empty).
+## Where cameras look first: the scenario's centre (with --empty, the demo's on its map, else the middle).
 func _centre() -> Vector3:
-	var c: Array = scenario.get("centre", DemoBattle.data().get("centre", [0.0, 0.0]))
+	var fallback: Array = DemoBattle.data().get("centre", [0.0, 0.0]) if map_name == DEFAULT_MAP else [0.0, 0.0]
+	var c: Array = scenario.get("centre", fallback)
 	return Vector3(float(c[0]), 0.0, float(c[1]))
 
 

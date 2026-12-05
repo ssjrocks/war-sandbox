@@ -285,17 +285,35 @@ mod tests {
         );
     }
 
-    /// Long searches on the Suwałki map (its layers come from Git LFS): they find their way, and stay
+    /// Long searches on the real maps (their layers come from Git LFS): they find their way, and stay
     /// within the search budget.
     #[test]
-    fn long_paths_on_the_suwalki_map_stay_in_budget() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/assets/maps/suwalki_4km");
+    fn long_paths_on_the_sejny_map_stay_in_budget() {
+        long_paths("suwalki_4km", 1800.0, 30);
+    }
+
+    #[test]
+    fn long_paths_on_the_budzisko_map_stay_in_budget() {
+        long_paths("budzisko_8km", 3800.0, 30);
+    }
+
+    #[test]
+    fn long_paths_in_suwalki_town_stay_in_budget() {
+        long_paths("suwalki_town_4km", 1800.0, 30);
+    }
+
+    /// 40 searches between random passable points within `half` metres of the map's centre, half on
+    /// foot and half by BTR: at least `min_found` find a way, and they expand under half the cap.
+    fn long_paths(map: &str, half: f32, min_found: usize) {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../game/assets/maps")
+            .join(map);
         let Ok(h) = crate::scenario::load_map(&dir) else {
-            eprintln!("suwalki_4km not loadable (no LFS?): skipped");
+            eprintln!("{map} not loadable (no LFS?): skipped");
             return;
         };
         let Some(nav) = crate::nav::Nav::build(&h) else {
-            eprintln!("suwalki_4km has no layers: skipped");
+            eprintln!("{map} has no layers: skipped");
             return;
         };
         let mut pf = Pathfinder::default();
@@ -305,12 +323,12 @@ mod tests {
             road: 2.5,
             avoid: 0,
         };
-        let (mut found, mut tried, mut nodes) = (0, 0, 0usize);
+        let (mut found, mut tried, mut nodes, mut capped) = (0, 0, 0usize, 0);
         let t0 = std::time::Instant::now();
         for k in 0..40 {
             let p = if k % 2 == 0 { Profile::FOOT } else { btr };
             let pick = |rng: &mut crate::rng::Rng| loop {
-                let q = [rng.range(-1800.0, 1800.0), rng.range(-1800.0, 1800.0)];
+                let q = [rng.range(-half, half), rng.range(-half, half)];
                 if nav.factor_at(q, p) > 0.0 {
                     return q;
                 }
@@ -327,20 +345,23 @@ mod tests {
                     );
                     at = *q;
                 }
+            } else if pf.expanded >= super::MAX_NODES {
+                capped += 1;
+                eprintln!("{map}: gave up {a:?} -> {b:?} ({:?})", p.mover);
             }
             nodes += pf.expanded;
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         eprintln!(
-            "suwalki paths: {found} of {tried} found, {} cells and {:.1} ms a search",
+            "{map} paths: {found} of {tried} found ({capped} gave up), {} cells and {:.1} ms a search",
             nodes / tried,
             ms / tried as f64
         );
         // Wheeled vehicles can't reach some spots (inside woods, across lakes): most still have a way.
-        assert!(found >= 30, "{found} of {tried}");
+        assert!(found >= min_found, "{map}: {found} of {tried}");
         assert!(
             nodes / tried < super::MAX_NODES / 2,
-            "{} cells a search",
+            "{map}: {} cells a search",
             nodes / tried
         );
     }
