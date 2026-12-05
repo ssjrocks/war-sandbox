@@ -2,6 +2,28 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: long routes block by block (Phase 4 leftover)
+
+Code: `native/warsim/src/nav.rs` (`Pathfinder::block_route`, `Blocks`).
+- **Problem**: one long wheeled route on the 8 km map (a BTR keeping to roads, 7.3 km straight across, round
+  kilometres of woods) used up the search's 250,000 cells twice (at weights 1.2 and 2.5), so the unit drove
+  straight at its goal and tried again every 3 s.
+- **Block route**: when the cell-by-cell search runs out, the route is planned over blocks of 8 × 8 cells
+  (32 m) first. A block leads to a neighbour where an open cell on its edge meets an open cell across it, and
+  costs the harmonic mean of its open cells' speeds. Then the cell-by-cell search runs leg by leg, six blocks
+  a leg, each leg ending on the crossing into the next block of the route.
+- **Heuristic**: the block search counts on cross-country speed at best. With the road speed (2.5×) it had
+  almost no pull, because a block's mean speed stays near cross-country speed even with a road through it,
+  and it searched nearly the whole map (about 800,000 cells' worth). With cross-country speed it needs
+  59,000, and the route got shorter (8.1 km instead of 8.6 km).
+- **No second try**: the retry at weight 2.5 is gone. The block route finds those ways for less. The hard
+  route went from failing after 500,000 cells to found in 412,000 cells and 36 ms: 250,000 of those are the
+  first try running out, then 59,000 for the blocks and about 100,000 for the legs.
+- **Result**: the long-path sweep finds 40 of 40 on all three maps (39 of 40 before on the 8 km map), at
+  60,608 cells a search there (58,606 before). The Sejny and town sweeps are unchanged.
+- **Not done**: a route still costs a full failed search before it goes block by block. Starting long routes
+  block by block straight away would save that, at some cost in path quality.
+
 ## 2026-12-05: the Battles window (Phase 4 leftover)
 
 Code: `game/scripts/ui/sandbox_ui.gd` (`_build_battles`, `bundled_battles`), `BattleMap.bundled_maps`, `main.gd`

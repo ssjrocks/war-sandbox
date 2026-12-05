@@ -36,8 +36,8 @@ Russia battle runs on it.
 **Open from Phase 4** (none block Phase 5):
 - ~~No map picker in the game~~: done after v0.4.0, the Battles window (top bar) lists the bundled battles and
   opens any map empty.
-- The far view colours towns as woods; one 7 km wheeled cross-country search on the 8 km map still gives up
-  (a search over the road graph first would settle it).
+- The far view colours towns as woods. (~~One 7 km wheeled search on the 8 km map gave up~~: done after
+  v0.4.0, long routes go block by block.)
 - Buildings have no interiors; a trench gives no cover of its own; trees stay standing in a trench dug through
   woods; no barbed wire or anti-tank ditch; shelling doesn't make craters.
 - The release is about 264 MB (three maps); map packs, or shipping only one copy of each map's heights, would

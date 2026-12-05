@@ -297,6 +297,52 @@ mod tests {
         long_paths("budzisko_8km", 3800.0, 30);
     }
 
+    /// The way a BTR has to go round kilometres of woods across the 8 km map, more than the cell-by-cell
+    /// search can cover: found block by block, over ground it can cross, and not far longer than straight.
+    #[test]
+    fn a_btr_finds_its_way_across_the_budzisko_map() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/assets/maps/budzisko_8km");
+        let Ok(h) = crate::scenario::load_map(&dir) else {
+            eprintln!("budzisko_8km not loadable (no LFS?): skipped");
+            return;
+        };
+        let nav = crate::nav::Nav::build(&h).unwrap();
+        let btr = Profile {
+            mover: Mover::Wheeled,
+            road: 2.5,
+            avoid: 0,
+        };
+        let (a, b) = ([-1611.2, -2734.5], [2612.8, 3190.3]);
+        let mut pf = Pathfinder::default();
+        let mut blocks = 0;
+        for roads in [false, true] {
+            let t0 = std::time::Instant::now();
+            let path = pf.find(&nav, btr, roads, a, b, super::MAX_NODES);
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let path = path.expect("a way across");
+            let (mut at, mut length) = (a, 0.0);
+            for q in &path {
+                assert!(
+                    nav.line_min(at, *q, |c| factor(c, btr)) > 0.0,
+                    "{at:?} -> {q:?}"
+                );
+                length += super::dist(at, *q);
+                at = *q;
+            }
+            let straight = super::dist(a, b);
+            eprintln!(
+                "budzisko BTR (roads {roads}): {length:.0} m for {straight:.0} m straight, {} points, \
+                 {} cells, {ms:.1} ms, by blocks {}",
+                path.len(),
+                pf.expanded,
+                pf.by_blocks
+            );
+            assert!(super::dist(at, b) < 1.0 && length < straight * 1.6);
+            blocks += pf.by_blocks as u32;
+        }
+        assert!(blocks > 0, "one of them needs the block route");
+    }
+
     #[test]
     fn long_paths_in_suwalki_town_stay_in_budget() {
         long_paths("suwalki_town_4km", 1800.0, 30);

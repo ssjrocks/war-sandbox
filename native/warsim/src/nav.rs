@@ -395,14 +395,16 @@ pub struct Pathfinder {
     heap: BinaryHeap<Open>,
     /// Cells expanded by the last search.
     pub expanded: usize,
+    /// The last search went block by block (`block_route`).
+    pub by_blocks: bool,
 }
 
 impl Pathfinder {
     /// A path for `p` from `from` to `to` (map x, z): the points to head for in turn, the last one
     /// `to` (or the nearest open spot to it if `to` can't be reached, e.g. inside a building). With
     /// `prefer_roads` the search counts road speed and so keeps to roads where they're faster; without,
-    /// roads count as open ground (a tactical move across country). None if there's no way within
-    /// `max_nodes` expanded cells.
+    /// roads count as open ground (a tactical move across country). A way the search can't find within
+    /// `max_nodes` expanded cells is looked for block by block (`block_route`). None if there's no way.
     pub fn find(
         &mut self,
         nav: &Nav,
@@ -413,6 +415,7 @@ impl Pathfinder {
         max_nodes: usize,
     ) -> Option<Vec<[f32; 2]>> {
         self.expanded = 0;
+        self.by_blocks = false;
         let plan = |c: u8| plan(c, p, prefer_roads);
         let n = nav.width * nav.depth;
         if self.state.len() != n {
@@ -437,31 +440,19 @@ impl Pathfinder {
         };
         let best = if prefer_roads { p.road.max(1.0) } else { 1.0 };
         // Octile distance at the best speed, a little inflated: much faster, rarely much longer. A search
-        // that runs out of cells (a long way round woods on a big map) goes again with it inflated more:
-        // a rougher way, found in far fewer cells.
-        let mut total = 0;
-        let mut found = false;
-        for weight in [1.2, 2.5] {
-            found = self.search(nav, &plan, start, goal, best, weight, max_nodes);
-            total += self.expanded;
-            if found || self.expanded <= max_nodes {
-                break; // found, or there's no way at all
-            }
-        }
-        self.expanded = total;
-        if !found {
-            return None;
-        }
-        // Back from the goal to the start.
-        let mut cells = vec![goal];
-        let mut i = goal;
-        while self.came[i] != 0 {
-            let (dx, dz, _) = DIRS[self.came[i] as usize - 1];
-            let (x, z) = ((i % nav.width) as i32 - dx, (i / nav.width) as i32 - dz);
-            i = z as usize * nav.width + x as usize;
-            cells.push(i);
-        }
-        cells.reverse();
+        // that runs out of cells (a long way round woods on a big map) goes block by block instead.
+        let found = self.search(nav, &plan, start, goal, best, 1.2, max_nodes);
+        let cells = if found {
+            self.trace(nav, goal)
+        } else if self.expanded > max_nodes {
+            let tried = self.expanded;
+            self.by_blocks = true;
+            let route = self.block_route(nav, &plan, start, goal, best, max_nodes);
+            self.expanded += tried;
+            route?
+        } else {
+            return None; // no way at all
+        };
         let mut pts: Vec<[f32; 2]> = cells.iter().map(|c| nav.centre(*c)).collect();
         if start == raw_start {
             pts[0] = from;
@@ -471,6 +462,68 @@ impl Pathfinder {
             pts[last] = to;
         }
         Some(smooth(nav, &cells, &pts, &plan, start == raw_start))
+    }
+
+    /// The cells of the way the last search found to `goal`, from its start.
+    fn trace(&self, nav: &Nav, goal: usize) -> Vec<usize> {
+        let mut cells = vec![goal];
+        let mut i = goal;
+        while self.came[i] != 0 {
+            let (dx, dz, _) = DIRS[self.came[i] as usize - 1];
+            let (x, z) = ((i % nav.width) as i32 - dx, (i / nav.width) as i32 - dz);
+            i = z as usize * nav.width + x as usize;
+            cells.push(i);
+        }
+        cells.reverse();
+        cells
+    }
+
+    /// A way too long round for the cell-by-cell search (kilometres of woods for a wheeled vehicle on a
+    /// big map), in two levels. First A* over blocks of `BLOCK` x `BLOCK` cells: a block leads to a
+    /// neighbour where an open cell on its edge meets an open cell across it, and costs the mean time
+    /// of its open cells. Then cell by cell from block to block, `LEG_BLOCKS` blocks a leg, each leg
+    /// ending on the crossing into the next block of the route. The cells of the way, start to goal;
+    /// None if no blocks lead there, or a leg finds no way. Counts its work in `expanded`.
+    fn block_route(
+        &mut self,
+        nav: &Nav,
+        plan: &impl Fn(u8) -> f32,
+        start: usize,
+        goal: usize,
+        best: f32,
+        max_nodes: usize,
+    ) -> Option<Vec<usize>> {
+        let mut blocks = Blocks::new(nav);
+        let route = blocks.route(nav, plan, start, goal, best, &mut self.heap);
+        let mut work = blocks.work;
+        let Some(route) = route else {
+            self.expanded = work;
+            return None;
+        };
+        // Leg ends: the crossings out of every LEG_BLOCKS-th block of the route, then the goal.
+        let mut ends: Vec<usize> = (1..route.len() / LEG_BLOCKS)
+            .filter_map(|k| {
+                let (a, b) = (route[k * LEG_BLOCKS], route[k * LEG_BLOCKS + 1]);
+                blocks.crossing(nav, plan, a, b)
+            })
+            .collect();
+        ends.push(goal);
+        let mut cells = vec![start];
+        for end in ends {
+            let from = *cells.last().unwrap();
+            if from == end {
+                continue;
+            }
+            let found = self.search(nav, plan, from, end, best, 1.2, max_nodes);
+            work += self.expanded;
+            if !found {
+                self.expanded = work;
+                return None;
+            }
+            cells.extend(self.trace(nav, end).into_iter().skip(1));
+        }
+        self.expanded = work;
+        Some(cells)
     }
 
     /// One A* search from `start` to `goal` (cells), its heuristic the octile distance at `best` times
@@ -556,6 +609,164 @@ impl Pathfinder {
             }
         }
         false
+    }
+}
+
+/// Cells along a side of a block in a block-by-block route (32 m with 4 m cells).
+const BLOCK: usize = 8;
+/// Blocks of a block route each cell-by-cell leg covers.
+const LEG_BLOCKS: usize = 6;
+/// Fastest speed the block search's heuristic counts on: a block's mean speed is near cross-country
+/// speed even with a road through it, so the road speed `best` would make it look everywhere.
+const BLOCK_BEST: f32 = 1.0;
+
+/// The nav grid in blocks of `BLOCK` x `BLOCK` cells, for long routes (`Pathfinder::block_route`).
+struct Blocks {
+    width: usize,
+    depth: usize,
+    /// Each block's planning speed once worked out (-1: not yet; 0: nothing in it is open).
+    speed: Vec<f32>,
+    /// Work done, in cell expansions' worth.
+    work: usize,
+}
+
+impl Blocks {
+    fn new(nav: &Nav) -> Self {
+        let (width, depth) = (nav.width.div_ceil(BLOCK), nav.depth.div_ceil(BLOCK));
+        Blocks {
+            width,
+            depth,
+            speed: vec![-1.0; width * depth],
+            work: 0,
+        }
+    }
+
+    /// The block holding cell `cell`.
+    fn of(&self, nav: &Nav, cell: usize) -> usize {
+        (cell / nav.width / BLOCK) * self.width + (cell % nav.width) / BLOCK
+    }
+
+    /// Block `b`'s planning speed: the harmonic mean of its open cells' speeds (0 if none is open).
+    fn speed(&mut self, nav: &Nav, plan: &impl Fn(u8) -> f32, b: usize) -> f32 {
+        if self.speed[b] < 0.0 {
+            let (bx, bz) = (b % self.width, b / self.width);
+            let (mut open, mut time) = (0usize, 0.0f32);
+            for z in bz * BLOCK..((bz + 1) * BLOCK).min(nav.depth) {
+                for x in bx * BLOCK..((bx + 1) * BLOCK).min(nav.width) {
+                    let f = plan(nav.class[z * nav.width + x]);
+                    if f > 0.0 {
+                        open += 1;
+                        time += 1.0 / f;
+                    }
+                }
+            }
+            self.work += BLOCK;
+            self.speed[b] = if open == 0 { 0.0 } else { open as f32 / time };
+        }
+        self.speed[b]
+    }
+
+    /// The cell on block `a`'s side of the way into `b`, one of its eight neighbours: of the open cells
+    /// along the edge they share that meet an open cell across it, the one nearest the edge's middle
+    /// (diagonally, the corner cell, if the corner isn't cut). None if there's no way across.
+    fn crossing(&self, nav: &Nav, plan: &impl Fn(u8) -> f32, a: usize, b: usize) -> Option<usize> {
+        let (ax, az) = ((a % self.width) as i64, (a / self.width) as i64);
+        let (dx, dz) = ((b % self.width) as i64 - ax, (b / self.width) as i64 - az);
+        let open = |x: i64, z: i64| plan(nav.class[z as usize * nav.width + x as usize]) > 0.0;
+        let k = BLOCK as i64;
+        let (x0, x1) = (ax * k, ((ax + 1) * k).min(nav.width as i64) - 1);
+        let (z0, z1) = (az * k, ((az + 1) * k).min(nav.depth as i64) - 1);
+        let ex = if dx > 0 { x1 } else { x0 };
+        let ez = if dz > 0 { z1 } else { z0 };
+        if dx != 0 && dz != 0 {
+            let ok =
+                open(ex, ez) && open(ex + dx, ez + dz) && open(ex + dx, ez) && open(ex, ez + dz);
+            return ok.then_some(ez as usize * nav.width + ex as usize);
+        }
+        let (lo, hi) = if dx != 0 { (z0, z1) } else { (x0, x1) };
+        let mid = (lo + hi) / 2;
+        let mut best: Option<(i64, usize)> = None;
+        for t in lo..=hi {
+            let (x, z) = if dx != 0 { (ex, t) } else { (t, ez) };
+            if (best.is_none_or(|b| (t - mid).abs() < b.0)) && open(x, z) && open(x + dx, z + dz) {
+                best = Some(((t - mid).abs(), z as usize * nav.width + x as usize));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// A* over blocks, from the block of cell `start` to that of cell `goal`: the blocks in order.
+    fn route(
+        &mut self,
+        nav: &Nav,
+        plan: &impl Fn(u8) -> f32,
+        start: usize,
+        goal: usize,
+        best: f32,
+        heap: &mut BinaryHeap<Open>,
+    ) -> Option<Vec<usize>> {
+        let n = self.width * self.depth;
+        let (s, g) = (self.of(nav, start), self.of(nav, goal));
+        let mut cost = vec![f32::INFINITY; n];
+        let mut came = vec![u32::MAX; n];
+        let mut closed = vec![false; n];
+        let side = nav.cell * BLOCK as f32;
+        let w = self.width;
+        let (gx, gz) = ((g % w) as f32, (g / w) as f32);
+        let h = |b: usize| {
+            let dx = ((b % w) as f32 - gx).abs();
+            let dz = ((b / w) as f32 - gz).abs();
+            (dx.max(dz) + (std::f32::consts::SQRT_2 - 1.0) * dx.min(dz)) * side
+                / best.min(BLOCK_BEST)
+                * 1.2
+        };
+        heap.clear();
+        cost[s] = 0.0;
+        heap.push(Open {
+            f: h(s),
+            i: s as u32,
+        });
+        while let Some(Open { i, .. }) = heap.pop() {
+            let i = i as usize;
+            if closed[i] {
+                continue;
+            }
+            closed[i] = true;
+            if i == g {
+                let mut out = vec![g];
+                while *out.last().unwrap() != s {
+                    out.push(came[*out.last().unwrap()] as usize);
+                }
+                out.reverse();
+                return Some(out);
+            }
+            self.work += BLOCK;
+            let (x, z) = ((i % self.width) as i32, (i / self.width) as i32);
+            for &(dx, dz, len) in &DIRS {
+                let (nx, nz) = (x + dx, z + dz);
+                if nx < 0 || nz < 0 || nx >= self.width as i32 || nz >= self.depth as i32 {
+                    continue;
+                }
+                let j = nz as usize * self.width + nx as usize;
+                if closed[j] {
+                    continue;
+                }
+                let f = self.speed(nav, plan, j);
+                if f <= 0.0 || self.crossing(nav, plan, i, j).is_none() {
+                    continue;
+                }
+                let c = cost[i] + len * side / f;
+                if c < cost[j] {
+                    cost[j] = c;
+                    came[j] = i as u32;
+                    heap.push(Open {
+                        f: c + h(j),
+                        i: j as u32,
+                    });
+                }
+            }
+        }
+        None
     }
 }
 
