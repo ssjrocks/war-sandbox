@@ -1,0 +1,203 @@
+{
+  "id": "szypliszki_via_baltica",
+  "name": "Szypliszki: holding the Via Baltica",
+  "description": "The Via Baltica (S61) is the one expressway through the Suwałki Gap, from Poland to the Baltic states. A US mechanised platoon, its four Bradleys and two Abrams hold the western edge of Szypliszki, on the rise above the fields, a kilometre from the road's junction. A Russian tank company, a BTR platoon carrying its squads and a motor rifle platoon on foot come out of the forest to the west and attack up the slope. Russian troops in the village cut the road.",
+  "map": {
+    "kind": "real",
+    "name": "budzisko_8km"
+  },
+  "centre": [
+    -1850,
+    2000
+  ],
+  "duration_s": 1200,
+  "forces": [
+    {
+      "name": "village",
+      "orbat": "us_mech_platoon_dismounts",
+      "team": 0,
+      "at": [
+        -1330,
+        2010
+      ],
+      "facing_deg": 270,
+      "order": "hold"
+    },
+    {
+      "name": "bradleys",
+      "orbat": "us_mech_platoon_vehicles",
+      "team": 0,
+      "at": [
+        -1230,
+        2180
+      ],
+      "facing_deg": 270,
+      "order": "hold"
+    },
+    {
+      "name": "abrams",
+      "orbat": "us_tank_section",
+      "team": 0,
+      "at": [
+        -1250,
+        1830
+      ],
+      "facing_deg": 270,
+      "order": "hold"
+    },
+    {
+      "name": "t90s",
+      "orbat": "ru_tank_company",
+      "team": 1,
+      "at": [
+        -2350,
+        2250
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "name": "btrs",
+      "orbat": "ru_btr_platoon_vehicles",
+      "team": 1,
+      "at": [
+        -2300,
+        2060
+      ],
+      "facing_deg": 90,
+      "orders": [
+        {
+          "move": {
+            "route": [
+              [
+                -2000,
+                2060
+              ],
+              [
+                -1550,
+                2060
+              ]
+            ],
+            "formation": "line",
+            "until": "contact"
+          }
+        },
+        {
+          "dismount": {}
+        },
+        {
+          "hold": {}
+        }
+      ]
+    },
+    {
+      "name": "squads",
+      "orbat": "ru_btr_platoon_dismounts",
+      "team": 1,
+      "at": [
+        -2300,
+        2010
+      ],
+      "facing_deg": 90,
+      "mounted_in": "btrs",
+      "after_orders": "advance",
+      "orders": [
+        {
+          "hold": {
+            "until": {
+              "after_s": 5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "rifles",
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        -2420,
+        1900
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    }
+  ],
+  "works": [
+    {
+      "kind": "craters",
+      "centre": [
+        -1850,
+        2000
+      ],
+      "radius_m": 320,
+      "count": 60
+    }
+  ],
+  "triggers": [
+    {
+      "name": "Szypliszki taken",
+      "when": {
+        "area": {
+          "centre": [
+            -1250,
+            2000
+          ],
+          "radius_m": 180,
+          "side": "red",
+          "count": 4
+        }
+      },
+      "do": [
+        {
+          "message": "Russian troops are in Szypliszki: the Via Baltica is cut"
+        },
+        {
+          "end": {
+            "winner": "red"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Held",
+      "when": {
+        "time_s": 1195
+      },
+      "do": [
+        {
+          "message": "Szypliszki has held: the road stays open"
+        },
+        {
+          "end": {
+            "winner": "blue"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "metric": "red_losses",
+      "min": 8
+    },
+    {
+      "metric": "blue_losses",
+      "min": 2
+    },
+    {
+      "metric": "red_vehicle_losses",
+      "min": 4
+    },
+    {
+      "metric": "blue_win_share",
+      "min": 0.2,
+      "max": 0.85
+    },
+    {
+      "metric": "duration",
+      "min": 60,
+      "max": 1200
+    }
+  ]
+}

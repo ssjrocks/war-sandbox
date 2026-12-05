@@ -18,8 +18,8 @@ onto the map's own local grid, coarser and wider than the map, and writes:
                   strip that Terrain3D leaves out along the edge of its data at a distance.
   meta.json       gains "far": the grids' sizes, cells and origins.
 
-The box is clipped to the DEM tile in the cache (no download): around Sejny the tile's south edge, 11.8 km
-from the centre, sets the size.
+It only reads DEM tiles already in the cache (no download) and refuses a box that needs another; --fit
+shrinks the box until it doesn't (around Suwałki the cached tiles end 11 km south of the town).
 
   tools/mapforge/.venv/bin/python -I tools/mapforge/far_terrain.py --map game/assets/maps/suwalki_4km
 """
@@ -53,6 +53,18 @@ def tile_path(lat: int, lon: int) -> Path:
     ew = "E" if lon >= 0 else "W"
     name = f"Copernicus_DSM_COG_10_{ns}{abs(lat):02d}_00_{ew}{abs(lon):03d}_00_DEM"
     return CACHE / f"{name}.tif"
+
+
+def needed_tiles(lat: float, lon: float, reach_m: float) -> tuple[list[Path], list[str]]:
+    """The DEM tiles a box reaching reach_m from (lat, lon) needs: the cached ones, and the names of the rest."""
+    dlat = reach_m / 111_000
+    dlon = reach_m / (111_000 * math.cos(math.radians(lat)))
+    tiles, missing = [], []
+    for la in range(math.floor(lat - dlat), math.floor(lat + dlat) + 1):
+        for lo in range(math.floor(lon - dlon), math.floor(lon + dlon) + 1):
+            p = tile_path(la, lo)
+            (tiles if p.exists() else missing).append(p if p.exists() else p.name)
+    return tiles, missing
 
 
 def window(a: np.ndarray, r: int, op) -> np.ndarray:
@@ -121,6 +133,7 @@ def main() -> None:
     ap.add_argument("--collar-cell", type=float, default=16.0, help="the collar's spacing (divides --cell)")
     ap.add_argument("--band", type=float, default=256.0, help="how far the collar reaches in from the edge")
     ap.add_argument("--drop", type=float, default=0.3, help="metres under the map's lowest nearby ground")
+    ap.add_argument("--fit", action="store_true", help="shrink the box to the cached DEM tiles instead of failing")
     a = ap.parse_args()
     map_dir = a.map.resolve()
     meta = json.loads((map_dir / "meta.json").read_text())
@@ -130,20 +143,19 @@ def main() -> None:
         raise SystemExit("--cell must divide the map's size, and --collar-cell divide --cell and --band")
     lat, lon = meta["centre_lat"], meta["centre_lon"]
     n = int(round(a.size / a.cell))
+    # The cached tiles the box needs; refuse rather than download (or, with --fit, shrink the box).
+    while True:
+        tiles, missing = needed_tiles(lat, lon, n * a.cell / 2 + abs(mx0 + size_m / 2))
+        if not missing:
+            break
+        if not a.fit or (n - 2) * a.cell < size_m + 2 * a.cell:
+            raise SystemExit(f"{missing[0]} isn't cached: make the box smaller (--size, --fit) or fetch it first")
+        n -= 2
+    if n * a.cell < a.size:
+        print(f"far: box shrunk to {n * a.cell:.0f} m to stay on the cached DEM tiles")
     # The far grid's lines through the map's edges: its origin the map's, less a whole number of cells.
     k = int(round((n * a.cell / 2 + mx0) / a.cell))
     ox, oz = mx0 - k * a.cell, mz0 - k * a.cell
-    # The cached tiles the box needs; refuse rather than download.
-    reach = n * a.cell / 2 + abs(mx0 + size_m / 2)
-    dlat = reach / 111_000
-    dlon = reach / (111_000 * math.cos(math.radians(lat)))
-    tiles = []
-    for la in range(math.floor(lat - dlat), math.floor(lat + dlat) + 1):
-        for lo in range(math.floor(lon - dlon), math.floor(lon + dlon) + 1):
-            p = tile_path(la, lo)
-            if not p.exists():
-                raise SystemExit(f"{p.name} isn't cached: make the box smaller (--size) or fetch it first")
-            tiles.append(p)
     crs = CRS.from_proj4(meta["crs"].replace("=True", ""))
     # Sample (i, j) averages the cell centred on its grid point; row 0 is the north edge (smallest z),
     # and the local grid's z runs south, so the raster's y is -z.

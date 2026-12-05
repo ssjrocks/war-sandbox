@@ -2,6 +2,61 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: Phase 4 step 5, first real maps
+
+Code: `tools/mapforge/make_map.py`; maps `game/assets/maps/budzisko_8km` and `suwalki_town_4km`; scenarios
+`szypliszki_via_baltica.json` and `suwalki_west_end.json`.
+- **One command per map**: `make_map.py --name N --lat --lon --size --place` runs every mapforge step for a box
+  (heights, land cover and OSM, bare ground and layers, far terrain, preview), then the Terrain3D and Godot imports.
+  `--place` names the map for the on-screen credits (`meta.json` `"place"`, which used to say "around Sejny" for
+  every map). Then `--map=N` plays it. Peak memory 3.1 GB for 8 km, under `heavy`; about 2 minutes, most of it
+  Overpass.
+- **budzisko_8km** (54.272 N, 23.09 E; 8 × 8 km at 2 m): the Via Baltica (S61), the one expressway through the
+  Suwałki Gap, from the junction at Szypliszki to the Budzisko border crossing into Lithuania. 1,741 buildings,
+  1,015 roads, 806 woods, 228,057 trees; 43 % grass, 31 % trees, 22 % crops; 164 to 255 m.
+- **suwalki_town_4km** (54.0991 N, 22.9279 E; 4 × 4 km at 2 m): central Suwałki (69,000 people). 8,227 buildings
+  (91 % on WorldCover built-up cells), 4,325 roads, 77 rail lines, the Czarna Hańcza and Lake Arkadia. Its DEM tile
+  (N54 E022, 31 MB) was the only download besides the OSM and WorldCover windows.
+- **2 m cells for both**, like the Sejny map. The DEM is 30 m, so 4 m would lose no relief, but craters (2.5 m),
+  trenches (3 m) and the simulation's houses and roads need the 2 m grid.
+  - Size on disk: 230 MB for the 8 km map (heights 64 MB, Terrain3D regions 86 MB, colour map 26 MB, the 2 m layers
+    16 MB each), 58 MB for the town.
+  - BUILD_PLAN §9 planned maps outside the repo, shipped as map packs. They have been in Git LFS since v0.0.2 and stay
+    there while they fit: GitHub Free gives 10 GiB of LFS storage and 10 GiB of bandwidth a month, the three maps are
+    about 350 MB, and CI caches its LFS objects.
+- **Load and draw** (offscreen, capped at 30 FPS): the 8 km map dresses in 0.5 s and draws in 1.0 to 1.9 ms of GPU
+  time a frame (626 MB of VRAM); the town in 0.6 s and 1.4 ms (451 MB).
+- **Far terrain**: `far_terrain.py --fit` shrinks the box to the DEM tiles in the cache instead of failing. Tile
+  N54's south edge is 11 km from Suwałki, so its far terrain is 21.9 km across instead of 23 (no N53 download).
+  The town's far cover scores badly (woods precision 0.13): roofs are as rough as woods, so the rest of the town
+  past the map's edge is coloured as woods.
+- **Paths on an 8 km map**: 40 random searches within 3.8 km of the centre found 36 ways. The four failures were all
+  wheeled moves of 6 to 8 km across country, round the big forests, that ran out of cells (250,000). A search that
+  runs out now goes again once with its heuristic inflated 2.5× instead of 1.2× (a rougher way, in far fewer cells):
+  39 of 40, 59,000 cells and 8 ms a search on average; the Sejny and Suwałki maps 40 of 40. The last one, a 7 km
+  wheeled move, still gives up. The unit then heads straight on and searches again every 3 s, so it gets there in
+  stages. Hierarchical search over the roads (BUILD_PLAN) would settle it.
+- **Morale has a ceiling**: in the first town runs, the last man of a 27-man platoon stood 40 m from the US platoon,
+  a house between them, for 25 minutes, Steady. Quiet let a group's morale recover fully however few were left.
+  Now a group under half its strength can't hold its morale above twice the share still in action: a fifth left is
+  0.4 at most, shaken (it holds); under an eighth it breaks and can't rally.
+  - The regression set still passes. Shattered attackers in the defence scenarios stop instead of walking on to the
+    last man (red losses 25.5 → 22.5 in `defence_free_fire`, 24.9 → 22.0 in `defence_hold_fire`), so a few more
+    runs end in a draw.
+- **Battles** (20 runs each, both in CI's battle check):
+  - `szypliszki_via_baltica`: a US mechanised platoon (4 Bradleys and their dismounts) and 2 Abrams on the rise at
+    Szypliszki's western edge. A Russian tank company (10 T-90M), a BTR platoon carrying its squads and a motor rifle
+    platoon attack 1.1 km up the fields from the forest. Red wins with 4 men in the village, Blue by holding
+    20 minutes: Blue 55 %, Red 45 %, losses Blue 22 and Red 37. With a T-90 platoon (3) instead of the company,
+    Red lost 53 of its 54 every time.
+  - `suwalki_west_end`, Phase 3's open "company attack on a village": a Russian motor rifle company (81 men) and
+    3 T-90M against a US rifle platoon and one Abrams in the western suburbs. Red wins with 3 men at the river; Blue
+    wins when the company has lost 70 %, or by holding 25 minutes. Blue 60 %, Red 40 %. With two Abrams Blue won
+    every time, with none it lost nearly every time: in the town the tanks decide it.
+- **Starting a map**: the demo battle only starts on its own map; other maps start empty, looking at the middle.
+- **Not done**: no map picker in the game (`--map=` or a scenario chooses); the far view colours towns as woods; one
+  long wheeled search on the 8 km map still gives up.
+
 ## 2026-12-05: Phase 4 step 6, damage and field works
 
 Code: `native/warsim/src/sim/works.rs`, `game/scripts/world/works_view.gd`, `game/scripts/ui/works_editor.gd`.

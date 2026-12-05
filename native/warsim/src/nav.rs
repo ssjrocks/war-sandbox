@@ -421,12 +421,6 @@ impl Pathfinder {
             self.state = vec![0; n];
             self.stamp = 0;
         }
-        self.stamp += 1;
-        if self.stamp >= u32::MAX >> 1 {
-            self.state.iter_mut().for_each(|s| *s = 0);
-            self.stamp = 1;
-        }
-        let seen = self.stamp << 1;
         // Out of a building or water (placed there): from the nearest open cell. To one: the nearest
         // open cell beside it.
         let raw_start = nav.index(from);
@@ -442,12 +436,69 @@ impl Pathfinder {
             nav.nearest_open(raw_goal, 12, &plan, start)?
         };
         let best = if prefer_roads { p.road.max(1.0) } else { 1.0 };
+        // Octile distance at the best speed, a little inflated: much faster, rarely much longer. A search
+        // that runs out of cells (a long way round woods on a big map) goes again with it inflated more:
+        // a rougher way, found in far fewer cells.
+        let mut total = 0;
+        let mut found = false;
+        for weight in [1.2, 2.5] {
+            found = self.search(nav, &plan, start, goal, best, weight, max_nodes);
+            total += self.expanded;
+            if found || self.expanded <= max_nodes {
+                break; // found, or there's no way at all
+            }
+        }
+        self.expanded = total;
+        if !found {
+            return None;
+        }
+        // Back from the goal to the start.
+        let mut cells = vec![goal];
+        let mut i = goal;
+        while self.came[i] != 0 {
+            let (dx, dz, _) = DIRS[self.came[i] as usize - 1];
+            let (x, z) = ((i % nav.width) as i32 - dx, (i / nav.width) as i32 - dz);
+            i = z as usize * nav.width + x as usize;
+            cells.push(i);
+        }
+        cells.reverse();
+        let mut pts: Vec<[f32; 2]> = cells.iter().map(|c| nav.centre(*c)).collect();
+        if start == raw_start {
+            pts[0] = from;
+        }
+        let last = pts.len() - 1;
+        if goal == raw_goal {
+            pts[last] = to;
+        }
+        Some(smooth(nav, &cells, &pts, &plan, start == raw_start))
+    }
+
+    /// One A* search from `start` to `goal` (cells), its heuristic the octile distance at `best` times
+    /// the cross-country speed, inflated by `weight`. Leaves the way in `came`; false if there's none, or
+    /// none within `max_nodes` expanded cells (then `expanded` is over `max_nodes`).
+    #[allow(clippy::too_many_arguments)]
+    fn search(
+        &mut self,
+        nav: &Nav,
+        plan: &impl Fn(u8) -> f32,
+        start: usize,
+        goal: usize,
+        best: f32,
+        weight: f32,
+        max_nodes: usize,
+    ) -> bool {
+        self.expanded = 0;
+        self.stamp += 1;
+        if self.stamp >= u32::MAX >> 1 {
+            self.state.iter_mut().for_each(|s| *s = 0);
+            self.stamp = 1;
+        }
+        let seen = self.stamp << 1;
         let (gx, gz) = ((goal % nav.width) as f32, (goal / nav.width) as f32);
-        // Octile distance at the best speed, a little inflated: much faster, rarely much longer.
         let h = |i: usize| {
             let dx = ((i % nav.width) as f32 - gx).abs();
             let dz = ((i / nav.width) as f32 - gz).abs();
-            (dx.max(dz) + (std::f32::consts::SQRT_2 - 1.0) * dx.min(dz)) * nav.cell / best * 1.2
+            (dx.max(dz) + (std::f32::consts::SQRT_2 - 1.0) * dx.min(dz)) * nav.cell / best * weight
         };
         self.heap.clear();
         self.g[start] = 0.0;
@@ -457,7 +508,6 @@ impl Pathfinder {
             f: h(start),
             i: start as u32,
         });
-        let mut found = false;
         while let Some(Open { i, .. }) = self.heap.pop() {
             let i = i as usize;
             if self.state[i] == seen | 1 {
@@ -465,12 +515,11 @@ impl Pathfinder {
             }
             self.state[i] = seen | 1;
             if i == goal {
-                found = true;
-                break;
+                return true;
             }
             self.expanded += 1;
             if self.expanded > max_nodes {
-                return None;
+                return false;
             }
             let (x, z) = ((i % nav.width) as i32, (i / nav.width) as i32);
             for (d, &(dx, dz, len)) in DIRS.iter().enumerate() {
@@ -506,28 +555,7 @@ impl Pathfinder {
                 }
             }
         }
-        if !found {
-            return None;
-        }
-        // Back from the goal to the start.
-        let mut cells = vec![goal];
-        let mut i = goal;
-        while self.came[i] != 0 {
-            let (dx, dz, _) = DIRS[self.came[i] as usize - 1];
-            let (x, z) = ((i % nav.width) as i32 - dx, (i / nav.width) as i32 - dz);
-            i = z as usize * nav.width + x as usize;
-            cells.push(i);
-        }
-        cells.reverse();
-        let mut pts: Vec<[f32; 2]> = cells.iter().map(|c| nav.centre(*c)).collect();
-        if start == raw_start {
-            pts[0] = from;
-        }
-        let last = pts.len() - 1;
-        if goal == raw_goal {
-            pts[last] = to;
-        }
-        Some(smooth(nav, &cells, &pts, &plan, start == raw_start))
+        false
     }
 }
 

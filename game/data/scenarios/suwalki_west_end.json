@@ -1,0 +1,141 @@
+{
+  "id": "suwalki_west_end",
+  "name": "Suwałki: the western suburbs",
+  "description": "A company attack on a town. A Russian motor rifle company, three platoons on foot with three T-90M behind them, fights its way east through the houses and gardens of Suwałki's western suburbs towards the river and the town centre. A US rifle platoon and an Abrams hold the streets in its path. Russian infantry at the river wins; a company that has lost seven men in ten has failed; holding for 25 minutes wins for the US.",
+  "map": {
+    "kind": "real",
+    "name": "suwalki_town_4km"
+  },
+  "centre": [
+    -1050,
+    120
+  ],
+  "duration_s": 1500,
+  "forces": [
+    {
+      "name": "defenders",
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -750,
+        60
+      ],
+      "facing_deg": 270,
+      "order": "hold"
+    },
+    {
+      "name": "abrams",
+      "unit": "m1a2_sepv3",
+      "team": 0,
+      "at": [
+        -630,
+        210
+      ],
+      "facing_deg": 270,
+      "order": "hold"
+    },
+    {
+      "name": "company",
+      "orbat": "ru_motor_rifle_company",
+      "team": 1,
+      "at": [
+        -1450,
+        100
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "name": "t90s",
+      "orbat": "ru_tank_platoon",
+      "team": 1,
+      "at": [
+        -1500,
+        380
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    }
+  ],
+  "triggers": [
+    {
+      "name": "Through to the river",
+      "when": {
+        "area": {
+          "centre": [
+            -560,
+            80
+          ],
+          "radius_m": 140,
+          "side": "red",
+          "count": 3
+        }
+      },
+      "do": [
+        {
+          "message": "Russian infantry has fought through to the river"
+        },
+        {
+          "end": {
+            "winner": "red"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attack broken",
+      "when": {
+        "losses": {
+          "force": "company",
+          "share": 0.7
+        }
+      },
+      "do": [
+        {
+          "message": "The Russian company has lost seven men in ten: its attack has failed"
+        },
+        {
+          "end": {
+            "winner": "blue"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Held",
+      "when": {
+        "time_s": 1495
+      },
+      "do": [
+        {
+          "message": "The US platoon has held the western suburbs"
+        },
+        {
+          "end": {
+            "winner": "blue"
+          }
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "metric": "blue_losses",
+      "min": 8
+    },
+    {
+      "metric": "red_losses",
+      "min": 10
+    },
+    {
+      "metric": "blue_win_share",
+      "min": 0.2,
+      "max": 0.85
+    },
+    {
+      "metric": "duration",
+      "min": 60,
+      "max": 1500
+    }
+  ]
+}

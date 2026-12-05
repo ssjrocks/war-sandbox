@@ -91,6 +91,7 @@ def main() -> None:
     ap.add_argument("--size", type=float, default=8192, help="square side in metres")
     ap.add_argument("--cell", type=float, default=1.0, help="metres between samples")
     ap.add_argument("--out", type=Path, help="default: build/maps/<name>")
+    ap.add_argument("--place", default="", help='where it is, for the credits ("around Sejny, Poland")')
     args = ap.parse_args()
 
     n = int(round(args.size / args.cell))
@@ -146,6 +147,7 @@ def main() -> None:
 
     meta = {
         "name": args.name,
+        "place": args.place or f"{args.lat:.4f} N, {args.lon:.4f} E",
         "centre_lat": args.lat,
         "centre_lon": args.lon,
         "size_m": n * args.cell,
