@@ -4,13 +4,13 @@ An open-source military sandbox: spawn real-world soldiers, vehicles, aircraft a
 real-world maps, then let battles play out. Script every unit's moves, give teams rules of
 engagement and let them fight on their own, or mix the two. Watch from any camera, tweak, replay.
 
-**Status: Phase 3 (scenario editor and scripting) is done in v0.3.0: script battles, set traps with triggers,
-save and load them, and watch with follow and free cameras. Phase 4 (real-world maps) is next.**
-A playable sandbox: a NATO and a Russian platoon with two tanks each fight on their own on real terrain, and
-you can add units, give orders and scripts, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
+**Status: Phase 4 (real-world maps) is done in v0.4.0: fight on real places, with woods, buildings, roads and water
+that block sight, stop rounds and shape every route, and dig in, mine and wreck them. Phase 5 (artillery, air,
+missiles and drones) is next.** A playable sandbox on three maps of the Suwałki Gap: add units, give orders and
+scripts, pause and slow time. Stand-in art. See the [build plan](docs/BUILD_PLAN.md) for the
 roadmap, [status](docs/STATUS.md) for where things are, and [decisions](docs/decisions.md) for what's settled.
 
-![Two infantry lines trading fire across a real slope near Sejny, with map markers for every unit](docs/images/v0.1.0_battle.png)
+![A Russian tank company comes up the fields at Szypliszki on the Via Baltica, the village and its farms ahead](docs/images/v0.4.0_via_baltica.png)
 
 - Engine: [Godot 4.7](https://godotengine.org) (MIT)
 - Simulation and native code: Rust, via [godot-rust](https://godot-rust.github.io) (MPL-2.0)
@@ -75,6 +75,60 @@ Linux, `%APPDATA%\Godot\app_userdata\War Sandbox\` on Windows.
 ## Release notes
 
 Every release adds its section here, with screenshots; CI won't publish a release without one.
+
+### v0.4.0 (2026-12-05): real places
+
+![A Russian tank company comes up the fields at Szypliszki on the Via Baltica, the village and its farms ahead](docs/images/v0.4.0_via_baltica.png)
+
+This release finishes Phase 4, real-world maps.
+
+- **Three maps of the Suwałki Gap**, the strip of Poland between Belarus and Russia's Kaliningrad:
+  - **Sejny** (4 × 4 km), the map from before, now with everything below.
+  - **The Via Baltica** (8 × 8 km), the one expressway through the gap, from the junction at Szypliszki to the
+    Budzisko border crossing into Lithuania.
+  - **Suwałki** (4 × 4 km), the town centre and its suburbs: over 8,000 buildings.
+  - Start one with `--map=budzisko_8km` or `--map=suwalki_town_4km`, or with a battle on it (below).
+- **What's on them**, from OpenStreetMap and ESA's land-cover map:
+  - Bare ground: forest canopy and roofs are taken off the elevation data, and the ground is tinted by what
+    grows there.
+  - Trees in the woods, every building, roads and tracks, bridges, lakes and rivers, walls, fences and hedges,
+    and power lines.
+  - The country round the map, 22 to 23 km across, so the world doesn't end at its edge.
+- **The ground matters in a fight.**
+  - Buildings block sight and stop rounds. Woods hide soldiers and slowly stop rounds and sight.
+  - Units find their way round buildings, woods and water. Wheeled vehicles can't go into woods, and tracked
+    ones can't get through old forest. Roads are faster and lead through woods; long moves can keep to them.
+- **Damage and field works.** The top bar's Works button opens a list and a form to put the war on the map:
+  craters and shell holes, trenches, dragon's teeth, ruined buildings, burnt-out wrecks and minefields.
+  - Craters and trenches are dug into the ground, and the earth turns brown. Ruins become broken walls round a
+    heap of rubble.
+  - Mines go off under vehicles and soldiers. A side goes round the fields it knows of: ones it laid, marked
+    ones (red signs), and ones that have gone off under it.
+  - Try `--scenario=res://data/scenarios/sejny_outskirts.json`: a US platoon dug in at the edge of Sejny behind
+    teeth and a minefield.
+
+  ![A trench along the edge of Sejny, two rows of dragon's teeth and red minefield signs in front, the fields cratered](docs/images/v0.4.0_works.png)
+- **New battles:**
+  - `--scenario=res://data/scenarios/szypliszki_via_baltica.json`: a US mechanised platoon and two Abrams hold
+    Szypliszki against a Russian tank company and two motor rifle platoons coming out of the forest. Taking the
+    village cuts the road.
+  - `--scenario=res://data/scenarios/suwalki_west_end.json`: a Russian motor rifle company and three T-90s fight
+    east through Suwałki's western suburbs towards the river. A US platoon and one Abrams hold the streets.
+
+  ![Russian infantry spread through the gardens and fields of Suwałki's western suburbs, the town and Lake Arkadia behind](docs/images/v0.4.0_suwalki.png)
+- **Changes:**
+  - A group's morale can't recover above what its remaining strength allows. What's left of a shattered platoon
+    holds or runs instead of fighting on alone.
+  - The credits at the bottom name the map you're on.
+- **For map makers:** `tools/mapforge/make_map.py` makes a playable map from any box on Earth in one command (see
+  [status](docs/STATUS.md)).
+- Known limits:
+  - The game has no map menu yet: choose a map with `--map=` or a scenario.
+  - Soldiers can't go into buildings, and a trench gives no cover of its own.
+  - Trees stay standing in a trench dug through woods. Shelling during a battle doesn't leave craters.
+  - In the view beyond the map's edge, towns are coloured as woods.
+  - The download is about four times bigger (260 MB for Linux, was 64 MB), mostly for the 8 km map.
+  - The art is still stand-ins (box tanks, unclothed soldiers).
 
 ### v0.3.0 (2026-12-04): script, trap, save, watch
 

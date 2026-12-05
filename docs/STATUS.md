@@ -3,7 +3,22 @@
 Where the build is, so any session can pick up. Update this file whenever a step finishes.
 Plan: [BUILD_PLAN.md](BUILD_PLAN.md). Results and reasons: [decisions.md](decisions.md).
 
-## Current phase: 4 (real-world maps), in progress
+## Current phase: 5 (artillery, air, missiles, drones), not started
+
+Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 5). Done when: a combined-arms battle runs: artillery preparation, a
+helicopter attack, an air-defence duel, and FPV drones against armour.
+
+| Phase 5 step | State |
+|---|---|
+| 1. Indirect fire: mortars, tube and rocket artillery; fire missions; spotting by observers and drones | |
+| 2. Helicopters: simple flight model, low flying, rockets, ATGMs and guns, troop insertion | |
+| 3. Fixed-wing aircraft: energy-based flight model, close air support, dumb, guided and glide bombs | |
+| 4. Guided weapons: SAMs, AAMs, cruise missiles, proportional navigation, countermeasures, active protection | |
+| 5. Air defence: radar detection, engagement envelopes, linked networks | |
+| 6. Drones: recon and spotting, FPV with operators and jamming, loitering munitions, one-way attack | |
+| 7. Release v0.5.0 | |
+
+## Phase 4: done (v0.4.0, real-world maps)
 
 Plan in [BUILD_PLAN.md](BUILD_PLAN.md) (Phase 4). Done when: picking a box gives a playable map, and a NATO vs
 Russia battle runs on it.
@@ -16,7 +31,16 @@ Russia battle runs on it.
 | 4. Far terrain from a low-resolution DEM; optional 3D Tiles globe | Done: 23 km of DEM round the map, coloured by woods and water, joined to the map's edge by a collar (`far_terrain.gd`); no 3D Tiles (it needs a token in every copy) |
 | 5. First real maps: an 8 × 8 km rural box in the Suwałki Gap, then a town map | Done: `budzisko_8km` (Szypliszki to the Budzisko border crossing on the Via Baltica) and `suwalki_town_4km` (central Suwałki), each made by one command (`tools/mapforge/make_map.py`); battles `szypliszki_via_baltica` and `suwalki_west_end` |
 | 6. Damage and fortification tools: craters, ruins, wrecks, trenches, obstacles, minefields | Done: craters, shell holes, trenches, dragon's teeth, ruins, wrecks and minefields in a scenario's `works` (`sim/works.rs`), drawn on the map (`works_view.gd`) and placed with the Works editor; mines set off, sides learn fields and plan round them |
-| 7. Release v0.4.0 | |
+| 7. Release v0.4.0 | Done: v0.4.0 |
+
+**Open from Phase 4** (none block Phase 5):
+- No map picker in the game: `--map=NAME` or a scenario chooses the map.
+- The far view colours towns as woods; one 7 km wheeled cross-country search on the 8 km map still gives up
+  (a search over the road graph first would settle it).
+- Buildings have no interiors; a trench gives no cover of its own; trees stay standing in a trench dug through
+  woods; no barbed wire or anti-tank ditch; shelling doesn't make craters.
+- The release is about 264 MB (three maps); map packs, or shipping only one copy of each map's heights, would
+  shrink it.
 
 ## Phase 3: done (v0.3.0, scenario editor and scripting)
 
