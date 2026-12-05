@@ -391,7 +391,7 @@ impl Sim {
             let threat = u.mounts.iter().map(|m| m.target).find(|t| *t != NO_TARGET);
             if matches!(u.order, Order::Hold) && !u.moving {
                 // Holding next to a trench: man it.
-                if let Some(p) = self.trench_spot([u.pos[0], u.pos[2]]) {
+                if let Some(p) = self.trench_spot(i) {
                     self.units[i].cover_goal = Some(p);
                     self.stats.cover_moves += 1;
                     continue;

@@ -211,18 +211,20 @@ func _build_battles() -> void:
 	title.text = "Battles"
 	box.add_child(title)
 	_battle_list = ItemList.new()
-	_battle_list.custom_minimum_size = Vector2(620, 150)
+	_battle_list.custom_minimum_size = Vector2(720, 0)
+	_battle_list.auto_height = true  # as tall as its battles (no scroll bar for a handful)
 	box.add_child(_battle_list)
 	_battle_about = Label.new()
 	_battle_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_battle_about.custom_minimum_size = Vector2(620, 100)
+	_battle_about.custom_minimum_size = Vector2(720, 100)
 	_battle_about.text = "Pick a battle, or a map to fill yourself."
 	box.add_child(_battle_about)
 	var maps_title := Label.new()
 	maps_title.text = "Empty maps"
 	box.add_child(maps_title)
 	_map_list = ItemList.new()
-	_map_list.custom_minimum_size = Vector2(620, 84)
+	_map_list.custom_minimum_size = Vector2(720, 0)
+	_map_list.auto_height = true
 	box.add_child(_map_list)
 	var row := HBoxContainer.new()
 	_battle_start = Button.new()

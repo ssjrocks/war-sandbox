@@ -11,7 +11,7 @@ Code: `Work::Wire`, `Work::Ditch` (`native/warsim/src/sim/works.rs`), `nav.rs`; 
   grows by 4 MB. Nothing else changes: the smoke test and the battle check give the same numbers as before.
 - **Wire** (going 8): soldiers cross at a tenth of their speed (cutting or climbing a way through), wheels at
   0.3 (tangled), tracks at 0.8 (rolling it flat; the wire stays). Drawn as concertina coils 0.9 m high on
-  pickets every 3 m.
+  pickets every 3 m, the wire drawn 6 cm thick so a coil still shows from 50 m.
 - **Anti-tank ditch** (going 9): dug like a trench but 5 m wide and 3 m deep by default (up to 5 m), with
   spoil both sides; no vehicle crosses it, soldiers climb through at 0.4. It isn't a fire trench: men in
   it get no fire step, and soldiers looking for cover don't go to it. Trees in it go, as in a trench.
@@ -33,11 +33,15 @@ Code: `Sim::parapet`, `Sim::standing_to`, `Sim::trench_spot` (`native/warsim/src
   exposed to a burst as one. Lying down in a trench is ducking on its floor: out of sight, unable to fire,
   and safe from bursts outside the trench.
 - **Behaviour**: in a trench, a pinned soldier ducks and stands to again when it eases; a soldier holding
-  within 30 m of a trench walks into it (crouched, to the nearest point on its line); in one, he doesn't look
-  for other cover, and a trench nearby is the best cover the cover search can find.
+  within 30 m of a trench goes into it, to the point of it nearest him that no one of his side holds or is
+  heading for (3 m apart: a squad in line across a trench would otherwise all make for one spot). He walks
+  upright before contact and crouches once the enemy is about. In a trench he doesn't look for other cover,
+  and a trench nearby is the best cover the cover search can find.
 - **Measured** (8 riflemen manning a trench, then 8 riflemen at 300 m, 60 s; 40 seeds): the trench side lost
-  68 men against 127 in the open, and hit about as many (164 against 140; 69 against 71 over the first 20
-  seeds alone). A 125 mm HE burst 6 m in front of the trench hits nobody ducked. Sejny outskirts (100 runs): Blue wins 81 % (72 % before), loses 4.6 men (7.3).
+  69 men against 127 in the open, and hit a few more (162 against 140). A 125 mm HE burst 6 m in front of
+  the trench hits nobody ducked. Sejny outskirts (100 runs): Blue wins 74 % (72 % before), loses 5.2 men
+  (7.3); Red still wins 2 %. Before the men spread out it was 81 % and 4.6 (a platoon bunched in one spot
+  is a better target for a burst, which this battle hardly has).
 - **Drawing**: a man standing to is drawn raised by `fire_step_lift`, so his head shows over the parapet.
 
 ## 2026-12-05: heights from the terrain regions, one copy per map (Phase 4 leftover)

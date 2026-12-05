@@ -1335,8 +1335,10 @@ impl Sim {
                 crouch = suppressed;
                 (rally, 5.0)
             } else if soldier && u.cover_goal.is_some() && !pinned {
-                crouch = true;
-                speed = inf.crouch_speed;
+                // Heads down under fire or with the enemy about; walking into a trench before then.
+                let alerted = alert[u.team.min(1) as usize];
+                crouch = engaged || suppressed || alerted;
+                speed = if crouch { inf.crouch_speed } else { 1.0 };
                 (u.cover_goal, 0.25) // crawl right into the spot: a metre short can be in view
             } else {
                 match u.order {

@@ -123,8 +123,9 @@ const DITCH_HALF_WIDTH: f32 = 2.5;
 const MAX_CUT_DEPTH: f32 = 5.0;
 const SPOIL_WIDTH: f32 = 2.0;
 const SPOIL_HEIGHT: f32 = 0.5;
-/// Soldiers holding this close to a trench get into it (m).
+/// Soldiers holding this close to a trench get into it (m), this far apart along it.
 const TRENCH_REACH: f32 = 30.0;
+const TRENCH_SPACING: f32 = 3.0;
 /// A ruin's height over the building's.
 const RUIN_HEIGHT: f32 = 0.35;
 /// A wreck's height (m), and its size when the catalogue hasn't got the unit (width, length).
@@ -367,6 +368,42 @@ pub struct Ruin {
 fn to_line(p: [f32; 2], line: &[[f32; 2]]) -> f32 {
     let q = on_line(p, line);
     ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt()
+}
+
+fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// How far along `line` its point nearest `p` is (m), and that point.
+fn along_line(p: [f32; 2], line: &[[f32; 2]]) -> (f32, [f32; 2]) {
+    let q = on_line(p, line);
+    let mut along = 0.0;
+    for w in line.windows(2) {
+        // The segment the point lies on (first match): distance to it is ~0.
+        let (a, b) = (w[0], w[1]);
+        if (dist(a, q) + dist(q, b) - dist(a, b)).abs() < 1e-3 {
+            return (along + dist(a, q), q);
+        }
+        along += dist(a, b);
+    }
+    (along, q)
+}
+
+/// The point `s` metres along `line` (clamped to its ends).
+fn point_along(line: &[[f32; 2]], s: f32) -> [f32; 2] {
+    let mut left = s.max(0.0);
+    for w in line.windows(2) {
+        let l = dist(w[0], w[1]);
+        if left <= l && l > 0.0 {
+            let t = left / l;
+            return [
+                w[0][0] + (w[1][0] - w[0][0]) * t,
+                w[0][1] + (w[1][1] - w[0][1]) * t,
+            ];
+        }
+        left -= l;
+    }
+    *line.last().unwrap_or(&[0.0, 0.0])
 }
 
 /// The point of a line nearest `p`.
@@ -641,19 +678,43 @@ impl Sim {
             .then(|| base.height_at(u.pos[0], u.pos[2]) + SPOIL_HEIGHT)
     }
 
-    /// The nearest point in a trench within `TRENCH_REACH` of `p`, if there is one.
-    pub(super) fn trench_spot(&self, p: [f32; 2]) -> Option<[f32; 2]> {
-        let mut best = (TRENCH_REACH * TRENCH_REACH, None);
+    /// A place in a trench for soldier `i`: the nearest trench within `TRENCH_REACH`, at the point
+    /// of it nearest him that no one of his side stands in or is heading for (soldiers spread
+    /// `TRENCH_SPACING` apart along it, up to `TRENCH_REACH` either way). None without one.
+    pub(super) fn trench_spot(&self, i: usize) -> Option<[f32; 2]> {
+        let u = &self.units[i];
+        let p = [u.pos[0], u.pos[2]];
+        let mut best: Option<(f32, &Vec<[f32; 2]>, f32)> = None; // (distance², line, along)
         for w in &self.works {
             if let Work::Trench { line, .. } = w {
-                let q = on_line(p, line);
+                let (along, q) = along_line(p, line);
                 let d2 = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
-                if d2 <= best.0 {
-                    best = (d2, Some(q));
+                if d2 <= TRENCH_REACH * TRENCH_REACH && best.is_none_or(|b| d2 < b.0) {
+                    best = Some((d2, line, along));
                 }
             }
         }
-        best.1
+        let (_, line, along) = best?;
+        let taken = |q: [f32; 2]| {
+            self.units.iter().enumerate().any(|(j, o)| {
+                let near = |a: [f32; 2]| {
+                    (a[0] - q[0]).powi(2) + (a[1] - q[1]).powi(2) < TRENCH_SPACING.powi(2) * 0.8
+                };
+                j != i
+                    && o.alive
+                    && o.team == u.team
+                    && (o.cover_goal.is_some_and(near)
+                        || (near([o.pos[0], o.pos[2]]) && self.parapet(j).is_some()))
+            })
+        };
+        let length: f32 = line.windows(2).map(|w| dist(w[0], w[1])).sum();
+        let steps = (TRENCH_REACH / TRENCH_SPACING) as i32;
+        (0..=2 * steps)
+            .map(|k| if k % 2 == 1 { (k + 1) / 2 } else { -k / 2 })
+            .map(|k| along + k as f32 * TRENCH_SPACING)
+            .filter(|s| (0.0..=length).contains(s))
+            .map(|s| point_along(line, s))
+            .find(|q| !taken(*q))
     }
 
     /// The parapet a soldier stands to on a trench's fire step: in a trench and not ducked (a soldier
@@ -989,8 +1050,8 @@ mod tests {
         assert!(low > 30, "{low} samples half a metre down");
     }
 
-    /// Riflemen holding behind a trench (on a map's 4 m grid) get into it and fight from its fire
-    /// step: eyes over the parapet when standing to, out of sight when ducked. Against riflemen
+    /// Riflemen holding behind a trench (on a map's 4 m grid) get into it, spread along it, and
+    /// fight from its fire step: eyes over the parapet when standing to, out of sight when ducked. Against riflemen
     /// 300 m out they lose far fewer men than in the open and hit about as many, and a burst in
     /// front of the trench misses them ducked.
     #[test]
@@ -1031,6 +1092,29 @@ mod tests {
             assert!(s.terrain().line_of_sight(eye, [eye[0], 101.0, -360.0]));
             assert!(s.fire_step_lift(u as usize) > 0.5);
         }
+        // A file of men behind one point of it spread out along it.
+        let (mut f, _) = make(true, 2);
+        let file: Vec<usize> = (0..6)
+            .map(|k| {
+                f.spawn("us_rifleman", 0, 40.0, -50.0 + 3.0 * k as f32, 0.0)
+                    .unwrap() as usize
+            })
+            .collect();
+        for _ in 0..1200 {
+            f.step();
+        }
+        for (n, &a) in file.iter().enumerate() {
+            assert!(
+                f.parapet(a).is_some(),
+                "man {n} in the trench at {:?}",
+                f.units[a].pos
+            );
+            for &b in &file[n + 1..] {
+                let (pa, pb) = (f.units[a].pos, f.units[b].pos);
+                let d = ((pa[0] - pb[0]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
+                assert!(d > 2.0, "two men {d:.1} m apart");
+            }
+        }
         // Ducked on the floor: hidden, and a big burst 6 m in front hits nobody.
         for &u in &blue {
             s.units[u as usize].stance = Stance::Prone;
@@ -1068,7 +1152,7 @@ mod tests {
         }
         let [open, dug_in] = losses;
         assert!(
-            dug_in[0] * 3 < open[0] * 2,
+            dug_in[0] * 4 < open[0] * 3, // 44 against 66 over these seeds (69 against 127 over 40)
             "blue lost {} dug in, {} in the open",
             dug_in[0],
             open[0]
@@ -1179,7 +1263,8 @@ mod tests {
         // Soldiers in it are in a hole, not on a fire step, and don't go to it for cover.
         let u = s.spawn("us_rifleman", 0, 0.0, -40.0, 0.0).unwrap() as usize;
         assert_eq!(s.parapet(u), None);
-        assert_eq!(s.trench_spot([0.0, -30.0]), None);
+        let v = s.spawn("us_rifleman", 0, 0.0, -30.0, 0.0).unwrap() as usize;
+        assert_eq!(s.trench_spot(v), None);
     }
 
     #[test]

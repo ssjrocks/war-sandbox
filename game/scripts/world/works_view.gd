@@ -388,8 +388,8 @@ static func _wire_mesh() -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var r := 0.45
 	var per_turn := 10
-	var n := 7 * per_turn  # seven loops a stretch
-	var thick := 0.012
+	var n := 8 * per_turn  # eight loops a stretch
+	var thick := 0.03  # thicker than real wire, so a coil still shows from 50 m
 	var prev := PackedVector3Array()
 	for k in n + 1:
 		var a := TAU * k / per_turn
