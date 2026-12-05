@@ -38,8 +38,9 @@ Russia battle runs on it.
   opens any map empty.
 - The far view colours towns as woods. (~~One 7 km wheeled search on the 8 km map gave up~~: done after
   v0.4.0, long routes go block by block.)
-- Buildings have no interiors; no barbed wire or anti-tank ditch; shelling doesn't make craters. (After
-  v0.4.0: trees in a trench dug through woods now go, and men fight from a trench's fire step.)
+- Buildings have no interiors; shelling doesn't make craters. (After v0.4.0: trees in a trench dug
+  through woods now go, men fight from a trench's fire step, and barbed wire and anti-tank ditches can
+  be placed.)
 - ~~The release is about 264 MB (three maps)~~: after v0.4.0 each map's heights ship once (read from its
   terrain regions), about 70 MB less. Map packs would shrink it further.
 

@@ -1199,6 +1199,65 @@
           ]
         },
         {
+          "description": "Coils of barbed wire along `line`: soldiers have to cut or climb a way through (slowly),\nwheels get tangled, tracks roll over it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "wire"
+            },
+            "line": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "float"
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "line"
+          ]
+        },
+        {
+          "description": "An anti-tank ditch along `line`: about 5 m wide and `depth_m` deep (default 3), with its spoil\nheaped along both sides. No vehicle crosses it; soldiers climb through. Not a fire trench.",
+          "type": "object",
+          "properties": {
+            "depth_m": {
+              "type": "number",
+              "format": "float",
+              "default": 3.0
+            },
+            "kind": {
+              "type": "string",
+              "const": "ditch"
+            },
+            "line": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "float"
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "line"
+          ]
+        },
+        {
           "description": "Of the buildings whose middle is within the circle, `share` (0 to 1, default 0.5) are rubble\na third of their height: slow going on foot or in a tank, no way through on wheels. Which ones\nis drawn from the work itself, so it's the same every time.",
           "type": "object",
           "properties": {

@@ -2,6 +2,24 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: barbed wire and anti-tank ditches (Phase 4 leftover)
+
+Code: `Work::Wire`, `Work::Ditch` (`native/warsim/src/sim/works.rs`), `nav.rs`; `works_view.gd` (`_draw_wire`),
+`works_editor.gd`.
+- **Room for them**: the nav cell's class byte was full (3 bits of going, building, woods, tall woods and the
+  two sides' known minefields), so the class is now 16 bits with 4 bits of going. The 8 km map's grid
+  grows by 4 MB. Nothing else changes: the smoke test and the battle check give the same numbers as before.
+- **Wire** (going 8): soldiers cross at a tenth of their speed (cutting or climbing a way through), wheels at
+  0.3 (tangled), tracks at 0.8 (rolling it flat; the wire stays). Drawn as concertina coils 0.9 m high on
+  pickets every 3 m.
+- **Anti-tank ditch** (going 9): dug like a trench but 5 m wide and 3 m deep by default (up to 5 m), with
+  spoil both sides; no vehicle crosses it, soldiers climb through at 0.4. It isn't a fire trench: men in
+  it get no fire step, and soldiers looking for cover don't go to it. Trees in it go, as in a trench.
+- **Editor**: both are drawn as lines in the Works window (the ditch with its depth).
+- **Sejny outskirts** has a belt of wire 35 to 45 m in front of the trench. Its numbers don't change (100 runs):
+  the Russian infantry never get that close in this battle, so for now it's scenery there.
+- **Not done**: tracks don't flatten the wire for those coming after; no gaps or gates are cut in it.
+
 ## 2026-12-05: a trench's fire step (Phase 4 leftover)
 
 Code: `Sim::parapet`, `Sim::standing_to`, `Sim::trench_spot` (`native/warsim/src/sim/works.rs`), `FIRE_STEP`

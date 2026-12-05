@@ -2,7 +2,7 @@
 class_name WorksEditor
 extends PanelContainer
 ## The map's works: damage (craters, shell holes, ruined buildings, wrecks) and field works (trenches,
-## dragon's teeth, minefields). A list with delete, and a form to add one by drawing it on the map:
+## dragon's teeth, minefields, barbed wire, anti-tank ditches). A list with delete, and a form to add one by drawing it on the map:
 ## click a spot (a wreck: drag toward where it faces), press at a circle's centre and drag out, or drag
 ## along a line; Shift keeps placing. Every change can be undone with Ctrl+Z. Opened with the top bar's
 ## Works button; saved in the scenario's "works".
@@ -10,12 +10,13 @@ extends PanelContainer
 signal changed  ## the works changed (redraw them)
 
 const KINDS := ["Crater", "Shell holes", "Trench", "Dragon's teeth", "Ruined buildings", "Wreck",
-	"Anti-tank minefield", "Anti-personnel minefield"]
+	"Anti-tank minefield", "Anti-personnel minefield", "Barbed wire", "Anti-tank ditch"]
 ## How each kind goes on the map: "point" (a click), "area" (centre and radius), "line".
-const TOOLS := ["point", "area", "line", "line", "area", "point", "area", "area"]
+const TOOLS := ["point", "area", "line", "line", "area", "point", "area", "area", "line", "line"]
 ## The number each kind takes: [label, default, min, max, step], or [] for none.
 const NUMBERS := [["Radius (m)", 2.5, 0.5, 30.0, 0.5], ["Holes", 30, 1, 1000, 1], ["Depth (m)", 1.5, 0.5, 4.0, 0.1],
-	[], ["Ruined (%)", 50, 0, 100, 5], [], ["Mines (0: by area)", 0, 0, 5000, 1], ["Mines (0: by area)", 0, 0, 5000, 1]]
+	[], ["Ruined (%)", 50, 0, 100, 5], [], ["Mines (0: by area)", 0, 0, 5000, 1], ["Mines (0: by area)", 0, 0, 5000, 1],
+	[], ["Depth (m)", 3.0, 1.5, 5.0, 0.1]]
 const HOW := {"point": "click the spot", "area": "press at the centre and drag out",
 	"line": "press at one end and drag along the line"}
 
@@ -128,7 +129,7 @@ func _kind_changed() -> void:
 		_num.step = n[4]
 		_num.value = n[1]
 	_vehicle_row.visible = k == 5
-	_mine_row.visible = k >= 6
+	_mine_row.visible = k == 6 or k == 7
 	if cmd != null and cmd.tool_armed():
 		cmd.cancel_tools()
 
@@ -191,8 +192,13 @@ func _line_work(k: int, points: PackedVector3Array) -> Dictionary:
 	var line := []
 	for p in points:
 		line.append(_xz(p))
-	if k == 2:
-		return {"kind": "trench", "line": line, "depth_m": _num.value}
+	match k:
+		2:
+			return {"kind": "trench", "line": line, "depth_m": _num.value}
+		8:
+			return {"kind": "wire", "line": line}
+		9:
+			return {"kind": "ditch", "line": line, "depth_m": _num.value}
 	return {"kind": "teeth", "line": line}
 
 
@@ -277,6 +283,10 @@ func describe(w: Dictionary) -> String:
 			return "Trench, %.0f m long, %.1f m deep" % [_length(w["line"]), float(w["depth_m"])]
 		"teeth":
 			return "Dragon's teeth, %.0f m" % _length(w["line"])
+		"wire":
+			return "Barbed wire, %.0f m" % _length(w["line"])
+		"ditch":
+			return "Anti-tank ditch, %.0f m long, %.1f m deep" % [_length(w["line"]), float(w.get("depth_m", 3.0))]
 		"ruins":
 			return "Ruins: %.0f%% of the buildings within %.0f m" % [100.0 * float(w["share"]), float(w["radius_m"])]
 		"wreck":

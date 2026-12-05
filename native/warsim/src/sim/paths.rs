@@ -15,9 +15,9 @@ pub(super) fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
-/// Speed factor of a class byte for planning: with `prefer_roads` roads count at their speed, else
+/// Speed factor of a nav class for planning: with `prefer_roads` roads count at their speed, else
 /// as open ground (a tactical move goes across country, but a road still gets it through woods).
-pub(super) fn plan_factor(class: u8, p: Profile, prefer_roads: bool) -> f32 {
+pub(super) fn plan_factor(class: crate::nav::Class, p: Profile, prefer_roads: bool) -> f32 {
     crate::nav::plan(class, p, prefer_roads)
 }
 
@@ -97,7 +97,7 @@ impl Sim {
         } else {
             1.5
         };
-        let plan = |c: u8| plan_factor(c, profile, prefer_roads);
+        let plan = |c: crate::nav::Class| plan_factor(c, profile, prefer_roads);
         let u = &mut self.units[i];
         let here = [u.pos[0], u.pos[2]];
         let to_goal = dist(here, goal);

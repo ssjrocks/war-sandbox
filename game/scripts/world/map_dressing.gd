@@ -297,11 +297,14 @@ func _tree_transform(k: int) -> Transform3D:
 	return Transform3D(basis, Vector3(x, ground(x, z) - 0.2, z))
 
 
-## Takes out the trees standing within `half` metres of one of `lines` (trenches dug through woods:
-## the simulation clears them too), and puts back those taken out before that no longer are. Returns
-## how many are out.
-func set_cleared(lines: Array[PackedVector2Array], half: float) -> int:
+## Takes out the trees standing within `halves[i]` metres of `lines[i]` (trenches and ditches dug
+## through woods: the simulation clears them too), and puts back those taken out before that no longer
+## are. Returns how many are out.
+func set_cleared(lines: Array[PackedVector2Array], halves: PackedFloat32Array) -> int:
 	var tiles := {}
+	var half := 0.0
+	for h in halves:
+		half = maxf(half, h)
 	for line in lines:
 		var box := Rect2(line[0], Vector2.ZERO)
 		for v in line:
@@ -323,9 +326,10 @@ func set_cleared(lines: Array[PackedVector2Array], half: float) -> int:
 				var k: int = idx[n]
 				var p := Vector2(_tree_data[k * 3], _tree_data[k * 3 + 1])
 				var out := false
-				for line in lines:
+				for li in lines.size():
+					var line := lines[li]
 					for j in line.size() - 1:
-						if p.distance_to(Geometry2D.get_closest_point_to_segment(p, line[j], line[j + 1])) <= half:
+						if p.distance_to(Geometry2D.get_closest_point_to_segment(p, line[j], line[j + 1])) <= halves[li]:
 							out = true
 							break
 					if out:

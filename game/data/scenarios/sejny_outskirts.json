@@ -1,7 +1,7 @@
 {
   "id": "sejny_outskirts",
   "name": "Sejny outskirts: the western edge dug in",
-  "description": "A US rifle platoon holds a fire trench along the western edge of Sejny, behind a row of dragon's teeth and a marked anti-tank minefield, with two Abrams in the town behind. The fields in front are cratered by days of shelling, the nearest streets are in ruins and wrecks from an earlier attempt lie in front. A Russian motor rifle platoon and two T-90M come across the fields from the west.",
+  "description": "A US rifle platoon holds a fire trench along the western edge of Sejny, behind a belt of barbed wire, a row of dragon's teeth and a marked anti-tank minefield, with two Abrams in the town behind. The fields in front are cratered by days of shelling, the nearest streets are in ruins and wrecks from an earlier attempt lie in front. A Russian motor rifle platoon and two T-90M come across the fields from the west.",
   "map": {
     "kind": "real",
     "name": "suwalki_4km"
@@ -41,6 +41,23 @@
         ]
       ],
       "depth_m": 1.5
+    },
+    {
+      "kind": "wire",
+      "line": [
+        [
+          -405,
+          285
+        ],
+        [
+          -412,
+          400
+        ],
+        [
+          -405,
+          525
+        ]
+      ]
     },
     {
       "kind": "teeth",

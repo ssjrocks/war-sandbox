@@ -43,6 +43,16 @@ pub enum Work {
     },
     /// Dragon's teeth along `line`: concrete pyramids that stop vehicles; soldiers climb through.
     Teeth { line: Vec<[f32; 2]> },
+    /// Coils of barbed wire along `line`: soldiers have to cut or climb a way through (slowly),
+    /// wheels get tangled, tracks roll over it.
+    Wire { line: Vec<[f32; 2]> },
+    /// An anti-tank ditch along `line`: about 5 m wide and `depth_m` deep (default 3), with its spoil
+    /// heaped along both sides. No vehicle crosses it; soldiers climb through. Not a fire trench.
+    Ditch {
+        line: Vec<[f32; 2]>,
+        #[serde(default = "ditch_depth")]
+        depth_m: f32,
+    },
     /// Of the buildings whose middle is within the circle, `share` (0 to 1, default 0.5) are rubble
     /// a third of their height: slow going on foot or in a tank, no way through on wheels. Which ones
     /// is drawn from the work itself, so it's the same every time.
@@ -94,6 +104,9 @@ fn crater_radius() -> f32 {
 fn trench_depth() -> f32 {
     1.5
 }
+fn ditch_depth() -> f32 {
+    3.0
+}
 fn half() -> f32 {
     0.5
 }
@@ -104,6 +117,10 @@ const CRATER_LIP: f32 = 0.2;
 /// Height samples this close to a trench's or teeth's line are part of it (m), and spoil reaches
 /// this much further either side of a trench.
 const LINE_HALF_WIDTH: f32 = 1.5;
+/// Half the width of a trench's cut and of an anti-tank ditch's (m), and the deepest either goes.
+const TRENCH_HALF_WIDTH: f32 = LINE_HALF_WIDTH;
+const DITCH_HALF_WIDTH: f32 = 2.5;
+const MAX_CUT_DEPTH: f32 = 5.0;
 const SPOIL_WIDTH: f32 = 2.0;
 const SPOIL_HEIGHT: f32 = 0.5;
 /// Soldiers holding this close to a trench get into it (m).
@@ -129,6 +146,8 @@ const MINE_CELL: f32 = 4.0;
 pub(super) const GOING_TRENCH: u8 = 5;
 const GOING_TEETH: u8 = 6;
 const GOING_RUBBLE: u8 = 7;
+const GOING_WIRE: u8 = 8;
+const GOING_DITCH: u8 = 9;
 const KIND_BUILDING: u8 = 2;
 const KIND_RUBBLE: u8 = 3;
 
@@ -178,7 +197,11 @@ impl Work {
                 line(l)?;
                 positive(*depth_m, "depth_m")
             }
-            Work::Teeth { line: l } => line(l),
+            Work::Teeth { line: l } | Work::Wire { line: l } => line(l),
+            Work::Ditch { line: l, depth_m } => {
+                line(l)?;
+                positive(*depth_m, "depth_m")
+            }
             Work::Ruins {
                 radius_m, share, ..
             } => {
@@ -427,8 +450,11 @@ fn crater(hf: &mut Heightfield, at: [f32; 2], radius: f32) {
     }
 }
 
-fn trench(hf: &mut Heightfield, line: &[[f32; 2]], depth: f32) {
-    let half = LINE_HALF_WIDTH.max(hf.cell() * 0.75);
+/// Digs a trench or ditch along `line`: samples within `half_width` (at least three quarters of a
+/// cell, so it has no gaps) go `depth` down and take `going`; the spoil is heaped `SPOIL_WIDTH`
+/// beyond them.
+fn cut(hf: &mut Heightfield, line: &[[f32; 2]], depth: f32, half_width: f32, going_code: u8) {
+    let half = half_width.max(hf.cell() * 0.75);
     let (lo, hi) = bounds(line, half + SPOIL_WIDTH);
     let mut edits = Vec::new();
     each_sample(hf, lo, hi, |i, x, z| {
@@ -440,10 +466,10 @@ fn trench(hf: &mut Heightfield, line: &[[f32; 2]], depth: f32) {
         }
     });
     let (h, obstacles, going) = hf.layers_mut();
-    for (i, cut) in edits {
-        if cut {
-            h[i] -= depth.min(4.0);
-            going[i] = GOING_TRENCH;
+    for (i, dug) in edits {
+        if dug {
+            h[i] -= depth.min(MAX_CUT_DEPTH);
+            going[i] = going_code;
             obstacles[i] = 0; // dug through whatever grew there
         } else {
             h[i] += SPOIL_HEIGHT;
@@ -451,7 +477,9 @@ fn trench(hf: &mut Heightfield, line: &[[f32; 2]], depth: f32) {
     }
 }
 
-fn teeth(hf: &mut Heightfield, line: &[[f32; 2]]) {
+/// Teeth or wire along `line`: the samples within half a line's width (at least three quarters of
+/// a cell) take `going`.
+fn along(hf: &mut Heightfield, line: &[[f32; 2]], going_code: u8) {
     let half = LINE_HALF_WIDTH.max(hf.cell() * 0.75);
     let (lo, hi) = bounds(line, half);
     let mut cells = Vec::new();
@@ -462,7 +490,7 @@ fn teeth(hf: &mut Heightfield, line: &[[f32; 2]]) {
     });
     let (_, _, going) = hf.layers_mut();
     for i in cells {
-        going[i] = GOING_TEETH;
+        going[i] = going_code;
     }
 }
 
@@ -689,8 +717,22 @@ impl Sim {
                         crater(&mut self.terrain, at, size);
                     }
                 }
-                Work::Trench { line, depth_m } => trench(&mut self.terrain, line, *depth_m),
-                Work::Teeth { line } => teeth(&mut self.terrain, line),
+                Work::Trench { line, depth_m } => cut(
+                    &mut self.terrain,
+                    line,
+                    *depth_m,
+                    TRENCH_HALF_WIDTH,
+                    GOING_TRENCH,
+                ),
+                Work::Ditch { line, depth_m } => cut(
+                    &mut self.terrain,
+                    line,
+                    *depth_m,
+                    DITCH_HALF_WIDTH,
+                    GOING_DITCH,
+                ),
+                Work::Teeth { line } => along(&mut self.terrain, line, GOING_TEETH),
+                Work::Wire { line } => along(&mut self.terrain, line, GOING_WIRE),
                 Work::Ruins {
                     centre,
                     radius_m,
@@ -1074,6 +1116,70 @@ mod tests {
             crate::nav::factor(c, tracked)
         });
         assert!(f > 0.0 && f < 0.5, "{f}");
+    }
+
+    #[test]
+    fn wire_slows_soldiers_tangles_wheels_and_tracks_roll_over_it() {
+        let mut s = village();
+        s.set_works(json(r#"[{"kind":"wire","line":[[-150,-30],[150,-29]]}]"#))
+            .unwrap();
+        // Wire leaves the ground as it was.
+        assert!((s.terrain().height_at(0.0, -30.0) - 100.0).abs() < 1e-4);
+        let nav = s.nav().unwrap();
+        let across = |p: crate::nav::Profile| {
+            nav.line_min([0.0, -60.0], [3.0, -12.0], |c| crate::nav::factor(c, p))
+        };
+        let wheeled = crate::nav::Profile {
+            mover: crate::nav::Mover::Wheeled,
+            road: 2.0,
+            avoid: 0,
+        };
+        let tracked = crate::nav::Profile {
+            mover: crate::nav::Mover::Tracked,
+            ..wheeled
+        };
+        assert!((across(crate::nav::Profile::FOOT) - 0.1).abs() < 1e-6);
+        assert!((across(wheeled) - 0.3).abs() < 1e-6);
+        assert!((across(tracked) - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_ditch_stops_every_vehicle_and_soldiers_climb_through() {
+        let mut s = village();
+        s.set_works(json(r#"[{"kind":"ditch","line":[[-150,-40],[150,-40]]}]"#))
+            .unwrap();
+        let t = s.terrain();
+        assert!(
+            (t.height_at(0.0, -40.0) - 97.0).abs() < 1e-3,
+            "{}",
+            t.height_at(0.0, -40.0)
+        );
+        assert!((t.height_at(0.0, -42.0) - 97.0).abs() < 1e-3, "5 m wide");
+        assert!(
+            t.height_at(0.0, -44.0) > 100.0,
+            "spoil {}",
+            t.height_at(0.0, -44.0)
+        );
+        let nav = s.nav().unwrap();
+        for mover in [crate::nav::Mover::Tracked, crate::nav::Mover::Wheeled] {
+            let p = crate::nav::Profile {
+                mover,
+                road: 2.0,
+                avoid: 0,
+            };
+            assert_eq!(
+                nav.line_min([0.0, -70.0], [0.0, -10.0], |c| crate::nav::factor(c, p)),
+                0.0
+            );
+        }
+        let foot = nav.line_min([0.0, -70.0], [0.0, -10.0], |c| {
+            crate::nav::factor(c, crate::nav::Profile::FOOT)
+        });
+        assert!((foot - 0.4).abs() < 1e-6, "{foot}");
+        // Soldiers in it are in a hole, not on a fire step, and don't go to it for cover.
+        let u = s.spawn("us_rifleman", 0, 0.0, -40.0, 0.0).unwrap() as usize;
+        assert_eq!(s.parapet(u), None);
+        assert_eq!(s.trench_spot([0.0, -30.0]), None);
     }
 
     #[test]

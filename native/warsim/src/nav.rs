@@ -43,7 +43,7 @@ impl Mover {
 pub struct Profile {
     pub mover: Mover,
     pub road: f32,
-    pub avoid: u8,
+    pub avoid: Class,
 }
 
 impl Profile {
@@ -54,20 +54,24 @@ impl Profile {
     };
 }
 
-// Class byte of a nav cell.
-const GOING: u8 = 0b111; // 0 open, 1 road, 2 track, 3 water, 4 wetland, 5 trench, 6 teeth, 7 rubble
-const ROAD: u8 = 1;
-const TRACK: u8 = 2;
-const WATER: u8 = 3;
-const WETLAND: u8 = 4;
-const TRENCH: u8 = 5;
-const TEETH: u8 = 6;
-const RUBBLE: u8 = 7;
-const BUILDING: u8 = 1 << 3;
-const WOODS: u8 = 1 << 4;
-const TALL_WOODS: u8 = 1 << 5;
-/// Cells of a minefield known to blue (bit 6) and to red (bit 7): their routes keep out of them.
-pub const MINES_KNOWN: [u8; 2] = [1 << 6, 1 << 7];
+/// Class of a nav cell: its going (the low 4 bits) and flags.
+pub type Class = u16;
+// 0 open, 1 road, 2 track, 3 water, 4 wetland, 5 trench, 6 teeth, 7 rubble, 8 wire, 9 anti-tank ditch.
+const GOING: Class = 0b1111;
+const ROAD: Class = 1;
+const TRACK: Class = 2;
+const WATER: Class = 3;
+const WETLAND: Class = 4;
+const TRENCH: Class = 5;
+const TEETH: Class = 6;
+const RUBBLE: Class = 7;
+const WIRE: Class = 8;
+const DITCH: Class = 9;
+const BUILDING: Class = 1 << 4;
+const WOODS: Class = 1 << 5;
+const TALL_WOODS: Class = 1 << 6;
+/// Cells of a minefield known to blue (bit 7) and to red (bit 8): their routes keep out of them.
+pub const MINES_KNOWN: [Class; 2] = [1 << 7, 1 << 8];
 
 /// Canopy height (m) from which woods stop tracked vehicles; they push through younger trees.
 pub const TALL_WOODS_M: u8 = 8;
@@ -75,7 +79,7 @@ pub const TALL_WOODS_M: u8 = 8;
 pub const NAV_CELL_M: f32 = 4.0;
 
 /// Speed on a cell of class `class`, as a share of the mover's cross-country speed (0: can't pass).
-pub fn factor(class: u8, p: Profile) -> f32 {
+pub fn factor(class: Class, p: Profile) -> f32 {
     if class & BUILDING != 0 {
         return 0.0;
     }
@@ -98,6 +102,17 @@ pub fn factor(class: u8, p: Profile) -> f32 {
             };
         }
         TEETH => return if p.mover == Mover::Foot { 0.7 } else { 0.0 },
+        // Barbed wire: soldiers have to cut or climb a way through; it tangles wheels, and tracks
+        // roll over it.
+        WIRE => {
+            return match p.mover {
+                Mover::Foot => 0.1,
+                Mover::Tracked => 0.8,
+                Mover::Wheeled => 0.3,
+            };
+        }
+        // An anti-tank ditch: too wide and deep for any vehicle; soldiers climb down and up.
+        DITCH => return if p.mover == Mover::Foot { 0.4 } else { 0.0 },
         RUBBLE => {
             return match p.mover {
                 Mover::Foot => 0.45,
@@ -127,7 +142,7 @@ pub fn factor(class: u8, p: Profile) -> f32 {
 
 /// Speed for planning a route: `factor`, with the cells `p.avoid` names closed, and roads counting
 /// above cross-country speed only when the route keeps to them.
-pub fn plan(class: u8, p: Profile, prefer_roads: bool) -> f32 {
+pub fn plan(class: Class, p: Profile, prefer_roads: bool) -> f32 {
     if class & p.avoid != 0 {
         return 0.0;
     }
@@ -146,7 +161,7 @@ pub struct Nav {
     /// Position of height sample (0, 0) and the spacing of samples.
     origin: [f32; 2],
     sample: f32,
-    class: Vec<u8>,
+    class: Vec<Class>,
 }
 
 impl Nav {
@@ -159,7 +174,7 @@ impl Nav {
         let (hw, hd, hc) = (hf.width(), hf.depth(), hf.cell());
         let k = ((NAV_CELL_M / hc).round() as usize).max(1);
         let (width, depth) = (hw.div_ceil(k), hd.div_ceil(k));
-        let mut class = vec![0u8; width * depth];
+        let mut class: Vec<Class> = vec![0; width * depth];
         for cz in 0..depth {
             for cx in 0..width {
                 // Counts over the block's samples.
@@ -167,6 +182,7 @@ impl Nav {
                     (0, 0, 0, 0, 0, 0);
                 let (mut road, mut track) = (false, false);
                 let (mut trench, mut teeth, mut rubble) = (false, false, false);
+                let (mut wire, mut ditch) = (false, false);
                 for iz in cz * k..((cz + 1) * k).min(hd) {
                     for ix in cx * k..((cx + 1) * k).min(hw) {
                         let i = iz * hw + ix;
@@ -181,7 +197,7 @@ impl Nav {
                                 _ => {}
                             }
                         }
-                        match going.get(i).copied().unwrap_or(0) {
+                        match going.get(i).copied().unwrap_or(0) as Class {
                             ROAD => road = true,
                             TRACK => track = true,
                             WATER => water += 1,
@@ -189,15 +205,22 @@ impl Nav {
                             TRENCH => trench = true,
                             TEETH => teeth = true,
                             RUBBLE => rubble = true,
+                            WIRE => wire = true,
+                            DITCH => ditch = true,
                             _ => {}
                         }
                     }
                 }
-                // Teeth, a trench or rubble anywhere in the cell make it one (a line of teeth is
-                // narrower than a cell, and must have no gap), then a road or track (likewise);
-                // buildings, water and wetland need most of it, so gaps between houses stay open.
-                let mut c = if teeth {
+                // A ditch, teeth, wire, a trench or rubble anywhere in the cell make it one (a line of
+                // teeth is narrower than a cell, and must have no gap), then a road or track
+                // (likewise); buildings, water and wetland need most of it, so gaps between houses
+                // stay open.
+                let mut c = if ditch {
+                    DITCH
+                } else if teeth {
                     TEETH
+                } else if wire {
+                    WIRE
                 } else if trench {
                     TRENCH
                 } else if rubble {
@@ -263,7 +286,7 @@ impl Nav {
         ]
     }
 
-    pub fn class(&self, i: usize) -> u8 {
+    pub fn class(&self, i: usize) -> Class {
         self.class[i]
     }
 
@@ -272,14 +295,14 @@ impl Nav {
         factor(self.class[self.index(at)], p)
     }
 
-    /// The class byte at map point (x, z).
-    pub fn class_at(&self, at: [f32; 2]) -> u8 {
+    /// The class at map point (x, z).
+    pub fn class_at(&self, at: [f32; 2]) -> Class {
         self.class[self.index(at)]
     }
 
     /// Sets `bit` on every cell whose middle is within `radius` of `centre`, and on the cell holding
     /// the centre (a known minefield).
-    pub fn mark(&mut self, centre: [f32; 2], radius: f32, bit: u8) {
+    pub fn mark(&mut self, centre: [f32; 2], radius: f32, bit: Class) {
         let c = self.index(centre);
         self.class[c] |= bit;
         let lo = self.index([centre[0] - radius, centre[1] - radius]);
@@ -295,9 +318,9 @@ impl Nav {
         }
     }
 
-    /// The lowest of `f` (a speed factor from a class byte) along the straight line from `a` to `b`
+    /// The lowest of `f` (a speed factor from a class) along the straight line from `a` to `b`
     /// (0: something on it stops the mover). Looks every quarter cell.
-    pub fn line_min(&self, a: [f32; 2], b: [f32; 2], f: impl Fn(u8) -> f32) -> f32 {
+    pub fn line_min(&self, a: [f32; 2], b: [f32; 2], f: impl Fn(Class) -> f32) -> f32 {
         let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
         let steps = (((dx * dx + dz * dz).sqrt() / (self.cell * 0.25)).ceil() as usize).max(1);
         let mut lowest = f32::INFINITY;
@@ -323,7 +346,7 @@ impl Nav {
         &self,
         i: usize,
         radius: usize,
-        f: &impl Fn(u8) -> f32,
+        f: &impl Fn(Class) -> f32,
         toward: usize,
     ) -> Option<usize> {
         let (cx, cz) = ((i % self.width) as i64, (i / self.width) as i64);
@@ -416,7 +439,7 @@ impl Pathfinder {
     ) -> Option<Vec<[f32; 2]>> {
         self.expanded = 0;
         self.by_blocks = false;
-        let plan = |c: u8| plan(c, p, prefer_roads);
+        let plan = |c: Class| plan(c, p, prefer_roads);
         let n = nav.width * nav.depth;
         if self.state.len() != n {
             self.g = vec![0.0; n];
@@ -487,7 +510,7 @@ impl Pathfinder {
     fn block_route(
         &mut self,
         nav: &Nav,
-        plan: &impl Fn(u8) -> f32,
+        plan: &impl Fn(Class) -> f32,
         start: usize,
         goal: usize,
         best: f32,
@@ -533,7 +556,7 @@ impl Pathfinder {
     fn search(
         &mut self,
         nav: &Nav,
-        plan: &impl Fn(u8) -> f32,
+        plan: &impl Fn(Class) -> f32,
         start: usize,
         goal: usize,
         best: f32,
@@ -647,7 +670,7 @@ impl Blocks {
     }
 
     /// Block `b`'s planning speed: the harmonic mean of its open cells' speeds (0 if none is open).
-    fn speed(&mut self, nav: &Nav, plan: &impl Fn(u8) -> f32, b: usize) -> f32 {
+    fn speed(&mut self, nav: &Nav, plan: &impl Fn(Class) -> f32, b: usize) -> f32 {
         if self.speed[b] < 0.0 {
             let (bx, bz) = (b % self.width, b / self.width);
             let (mut open, mut time) = (0usize, 0.0f32);
@@ -669,7 +692,13 @@ impl Blocks {
     /// The cell on block `a`'s side of the way into `b`, one of its eight neighbours: of the open cells
     /// along the edge they share that meet an open cell across it, the one nearest the edge's middle
     /// (diagonally, the corner cell, if the corner isn't cut). None if there's no way across.
-    fn crossing(&self, nav: &Nav, plan: &impl Fn(u8) -> f32, a: usize, b: usize) -> Option<usize> {
+    fn crossing(
+        &self,
+        nav: &Nav,
+        plan: &impl Fn(Class) -> f32,
+        a: usize,
+        b: usize,
+    ) -> Option<usize> {
         let (ax, az) = ((a % self.width) as i64, (a / self.width) as i64);
         let (dx, dz) = ((b % self.width) as i64 - ax, (b / self.width) as i64 - az);
         let open = |x: i64, z: i64| plan(nav.class[z as usize * nav.width + x as usize]) > 0.0;
@@ -699,7 +728,7 @@ impl Blocks {
     fn route(
         &mut self,
         nav: &Nav,
-        plan: &impl Fn(u8) -> f32,
+        plan: &impl Fn(Class) -> f32,
         start: usize,
         goal: usize,
         best: f32,
@@ -777,7 +806,7 @@ fn smooth(
     nav: &Nav,
     cells: &[usize],
     pts: &[[f32; 2]],
-    plan: &impl Fn(u8) -> f32,
+    plan: &impl Fn(Class) -> f32,
     open_start: bool,
 ) -> Vec<[f32; 2]> {
     let last = pts.len() - 1;
@@ -960,7 +989,7 @@ mod tests {
             } else {
                 0
             };
-            (0, going)
+            (0, going as u8)
         });
         let mut pf = Pathfinder::default();
         let (from, to) = ([100.0, -190.0], [100.0, 190.0]);

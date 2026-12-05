@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_far_terrain()
 	_test_bundled_maps()
 	_test_bundled_battles()
+	_test_wire_and_ditch()
 	print("TESTS OK %d" % _count if _failures == 0 else "TESTS FAILED %d of %d" % [_failures, _count])
 	quit(0 if _failures == 0 else 1)
 
@@ -252,19 +253,47 @@ func _test_bundled_battles() -> void:
 
 
 
+## Barbed wire stands in stretches between pickets along its line; an anti-tank ditch is dug 3 m into the
+## simulation's ground; the works editor describes both.
+func _test_wire_and_ditch() -> void:
+	var s: RefCounted = ClassDB.instantiate("WarSim")
+	s.load_catalogue(CatalogueFiles.read_all())
+	var h := PackedFloat32Array()
+	h.resize(201 * 201)
+	h.fill(100.0)
+	s.create_world(h, 201, 201, 2.0, -200.0, -200.0, 1)
+	var problem: String = s.set_works(JSON.stringify([
+		{"kind": "wire", "line": [[-100, 0], [0, 0], [10, 50]]},
+		{"kind": "ditch", "line": [[-100, 80], [100, 80]], "depth_m": 3.0}]))
+	_check(problem == "", "wire and a ditch go on the map (%s)" % problem)
+	var wv := WorksView.new()
+	wv.setup(s, null, null, null)
+	# 100 m (34 stretches, the last cut short) and 51 m (17).
+	_check(wv.wire_sections == 34 + 17, "the wire stands in 3 m stretches (%d)" % wv.wire_sections)
+	_check(absf(float(s.height_at(0.0, 80.0)) - 97.0) < 0.01, "the ditch is 3 m deep (%.2f)" % s.height_at(0.0, 80.0))
+	var we := WorksEditor.new()
+	_check(we.describe({"kind": "wire", "line": [[0, 0], [30, 40]]}) == "Barbed wire, 50 m"
+		and we.describe({"kind": "ditch", "line": [[0, 0], [0, 120]], "depth_m": 3.0}) == "Anti-tank ditch, 120 m long, 3.0 m deep",
+		"the works editor describes wire and ditches")
+	_check(WorksEditor.KINDS.size() == WorksEditor.TOOLS.size() and WorksEditor.KINDS.size() == WorksEditor.NUMBERS.size(),
+		"every kind of work has a tool and its number")
+	wv.free()
+	we.free()
+
+
 ## A trench dug through a tree takes it out of the dressing, and only trees that close to it; taking the
 ## trench away puts them back. (Headless, a MultiMesh keeps no transforms to look at: the screenshot
 ## checks how it looks.)
 func _test_trench_clears_trees(d: MapDressing) -> void:
 	var tree := Vector2(d._tree_data[0], d._tree_data[1])
 	var line := PackedVector2Array([tree - Vector2(30, 0), tree + Vector2(30, 0)])
-	var out := d.set_cleared([line] as Array[PackedVector2Array], 2.0)
+	var out := d.set_cleared([line] as Array[PackedVector2Array], PackedFloat32Array([2.0]))
 	var near := 0
 	for k in d._tree_data.size() / 3:
 		var p := Vector2(d._tree_data[k * 3], d._tree_data[k * 3 + 1])
 		near += int(absf(p.y - tree.y) <= 2.0 and absf(p.x - tree.x) <= 30.0)
 	_check(out >= 1 and d._cleared.has(0) and out == near, "a trench through a tree takes out the trees in it (%d of %d)" % [out, near])
-	_check(d.set_cleared([] as Array[PackedVector2Array], 2.0) == 0 and d._cleared.is_empty(),
+	_check(d.set_cleared([] as Array[PackedVector2Array], PackedFloat32Array()) == 0 and d._cleared.is_empty(),
 		"and without the trench they stand again")
 
 

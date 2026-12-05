@@ -4,8 +4,10 @@ extends Node3D
 ## Draws the map's works (WarSim.works_json(), a scenario's "works"):
 ## - craters and trenches in the ground itself: Terrain3D's heights follow the simulation's, and its colour
 ##   map turns brown where the earth is dug out or heaped up (both undone when the work goes);
-## - dragon's teeth as rows of concrete pyramids, wrecks as burnt-out hulks;
-## - ruined buildings, through MapDressing.set_ruins; trees dug out by trenches, through set_cleared;
+## - craters, trenches and anti-tank ditches in the ground itself (above);
+## - dragon's teeth as rows of concrete pyramids, barbed wire as coils on pickets, wrecks as burnt-out hulks;
+## - ruined buildings, through MapDressing.set_ruins; trees dug out by trenches and ditches, through
+##   set_cleared;
 ## - minefields: warning signs round the marked ones; while the works editor is open (show_mines) a ring
 ##   round every field and its live mines; otherwise a ring round the fields the viewing side knows of
 ##   (both sides' in the all-seeing view).
@@ -17,6 +19,8 @@ const TOOTH_STEP := 1.7  ## metres between teeth along a row
 const TOOTH_ROWS := [-0.85, 0.85]  ## two staggered rows, this far either side of the line
 const SIGN_STEP := 15.0  ## metres between warning signs round a marked field
 const TRENCH_TREES_M := 2.0  ## trees this close to a trench's line go (its 1.5 m cut, and a trunk's width)
+const DITCH_TREES_M := 3.0  ## and to an anti-tank ditch's (its 2.5 m cut)
+const WIRE_STEP := 3.0  ## metres of coiled wire between pickets
 const AT_COLOUR := Color(1.0, 0.3, 0.2)
 const AP_COLOUR := Color(1.0, 0.65, 0.15)
 
@@ -32,12 +36,14 @@ var ground_samples := 0  ## Terrain3D samples changed by the works (for tests)
 var ruin_count := 0
 var trees_cleared := 0  ## trees taken out where trenches are dug through woods
 var tooth_count := 0
+var wire_sections := 0  ## stretches of wire between pickets
 var wreck_count := 0
 var sign_count := 0
 var _drawn: Array = []  ## the works drawn, as parsed JSON (to tell which came and went)
 var _old_height := {}  ## Vector2i (Terrain3D pixel) -> its height before the works
 var _old_colour := {}  ## Vector2i -> its colour-map value before the works
 var _teeth: MultiMesh
+var _wire: MultiMesh
 var _signs: MultiMesh
 var _mines: MultiMesh
 var _rings: ImmediateMesh
@@ -61,6 +67,7 @@ func setup(p_sim: RefCounted, p_terrain: Terrain3D, p_dressing: MapDressing, p_v
 	tooth.height = 1.3
 	tooth.material = concrete
 	_teeth = _multimesh(tooth, false)
+	_wire = _multimesh(_wire_mesh(), false)
 	_signs = _multimesh(_sign_mesh(), false)
 	var disc := CylinderMesh.new()
 	disc.radial_segments = 8
@@ -89,8 +96,8 @@ func setup(p_sim: RefCounted, p_terrain: Terrain3D, p_dressing: MapDressing, p_v
 	var t0 := Time.get_ticks_usec()
 	refresh()
 	if not _drawn.is_empty():
-		print("MAP WORKS %d works: %d ground samples, %d teeth, %d wrecks, %d ruins, %d signs, %d trees cleared, %.0f ms" % [
-			_drawn.size(), ground_samples, tooth_count, wreck_count, ruin_count, sign_count, trees_cleared,
+		print("MAP WORKS %d works: %d ground samples, %d teeth, %d wire stretches, %d wrecks, %d ruins, %d signs, %d trees cleared, %.0f ms" % [
+			_drawn.size(), ground_samples, tooth_count, wire_sections, wreck_count, ruin_count, sign_count, trees_cleared,
 			(Time.get_ticks_usec() - t0) / 1000.0])
 
 
@@ -147,18 +154,21 @@ func refresh() -> void:
 	_drawn = works
 	_redraw_ground(boxes)
 	_draw_teeth(works)
+	_draw_wire(works)
 	_draw_wrecks(works)
 	if dressing != null:
 		ruin_count = dressing.set_ruins(sim.ruins())
 		var lines: Array[PackedVector2Array] = []
+		var halves := PackedFloat32Array()
 		for x in works:
-			if x["kind"] == "trench":
+			if x["kind"] in ["trench", "ditch"]:
 				var line := PackedVector2Array()
 				for q in x["line"]:
 					line.append(_v(q))
 				if line.size() >= 2:
 					lines.append(line)
-		trees_cleared = dressing.set_cleared(lines, TRENCH_TREES_M)
+					halves.append(TRENCH_TREES_M if x["kind"] == "trench" else DITCH_TREES_M)
+		trees_cleared = dressing.set_cleared(lines, halves)
 	mines_changed()
 
 
@@ -240,8 +250,9 @@ func _ground_boxes(w: Dictionary) -> Array[Rect2]:
 		"craters":
 			var r := float(w["radius_m"]) + clampf(float(w.get("size_m", 2.5)), 0.5, 30.0) * 1.8 + cell
 			out.append(_box(_v(w["centre"]), r))
-		"trench":
-			var pad := maxf(1.5, cell * 0.75) + 2.0 + cell
+		"trench", "ditch":
+			var half := 1.5 if w["kind"] == "trench" else 2.5
+			var pad := maxf(half, cell * 0.75) + 2.0 + cell
 			var line: Array = w["line"]
 			for k in range(1, line.size()):
 				var a := _v(line[k - 1])
@@ -339,6 +350,76 @@ func _draw_teeth(works: Array) -> void:
 	for k in at.size():
 		_teeth.set_instance_transform(k, at[k])
 	tooth_count = at.size()
+
+
+## Coils of barbed wire on pickets, WIRE_STEP apart along each line (the last stretch cut short).
+func _draw_wire(works: Array) -> void:
+	var at: Array[Transform3D] = []
+	for w in works:
+		if w.get("kind", "") != "wire":
+			continue
+		var line: Array = w["line"]
+		for k in range(1, line.size()):
+			var a := _v(line[k - 1])
+			var b := _v(line[k])
+			var length := a.distance_to(b)
+			if length < 0.01:
+				continue
+			var d := (b - a) / length
+			var basis := Basis(Vector3.UP, atan2(-d.y, d.x))  # the mesh's +x along the line
+			var s := 0.0
+			while s < length:
+				var part := minf(WIRE_STEP, length - s)
+				var q := a + d * s
+				var m := a + d * (s + part * 0.5)
+				at.append(Transform3D(basis.scaled_local(Vector3(part / WIRE_STEP, 1.0, 1.0)),
+					Vector3(q.x, sim.height_at(m.x, m.y) - 0.05, q.y)))
+				s += WIRE_STEP
+	_wire.instance_count = at.size()
+	for k in at.size():
+		_wire.set_instance_transform(k, at[k])
+	wire_sections = at.size()
+
+
+## One stretch of concertina wire along +x, WIRE_STEP long: a coil 0.9 m high (a thin three-sided
+## tube along a helix) and a picket at its start.
+static func _wire_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r := 0.45
+	var per_turn := 10
+	var n := 7 * per_turn  # seven loops a stretch
+	var thick := 0.012
+	var prev := PackedVector3Array()
+	for k in n + 1:
+		var a := TAU * k / per_turn
+		var c := Vector3(WIRE_STEP * k / n, r + r * sin(a), r * cos(a))
+		var ring := PackedVector3Array()
+		for j in 3:
+			var b := TAU * j / 3.0
+			ring.append(c + Vector3(0.0, cos(b) * thick, sin(b) * thick))
+		if not prev.is_empty():
+			for j in 3:
+				var j2 := (j + 1) % 3
+				for v in [prev[j], ring[j], ring[j2], prev[j], ring[j2], prev[j2]]:
+					st.add_vertex(v)
+		prev = ring
+	var pw := 0.025  # the picket: a thin square post, 1.1 m above the ground
+	for k in 4:
+		var p0 := Vector3(cos(TAU * k / 4.0 + PI / 4.0) * pw, 0.0, sin(TAU * k / 4.0 + PI / 4.0) * pw)
+		var p1 := Vector3(cos(TAU * (k + 1) / 4.0 + PI / 4.0) * pw, 0.0, sin(TAU * (k + 1) / 4.0 + PI / 4.0) * pw)
+		var up := Vector3(0.0, 1.15, 0.0)
+		for v in [p0, p0 + up, p1, p1, p0 + up, p1 + up]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var mesh := st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.28, 0.27, 0.25)
+	mat.metallic = 0.5
+	mat.roughness = 0.6
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, mat)
+	return mesh
 
 
 func _draw_wrecks(works: Array) -> void:

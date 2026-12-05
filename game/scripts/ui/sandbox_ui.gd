@@ -139,7 +139,7 @@ func _build_top_bar() -> void:
 	var works := Button.new()
 	works.text = "Works"
 	works.focus_mode = Control.FOCUS_NONE
-	works.tooltip_text = "Damage and field works on the map: craters, trenches, dragon's teeth, ruins, wrecks, minefields"
+	works.tooltip_text = "Damage and field works on the map: craters, trenches, dragon's teeth, barbed wire, anti-tank ditches, ruins, wrecks, minefields"
 	works.pressed.connect(func() -> void: works_requested.emit())
 	row.add_child(works)
 	var battles := Button.new()

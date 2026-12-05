@@ -15,7 +15,8 @@ pub struct Heightfield {
     /// scenario's works).
     obstacles: Vec<u8>,
     /// The going on each sample's cell (empty: open everywhere): 0 open, 1 road, 2 track, 3 water,
-    /// 4 wetland (mapforge's going.u8); 5 trench, 6 dragon's teeth, 7 rubble (a scenario's works).
+    /// 4 wetland (mapforge's going.u8); 5 trench, 6 dragon's teeth, 7 rubble, 8 barbed wire, 9 anti-tank
+    /// ditch (a scenario's works).
     going: Vec<u8>,
 }
 
