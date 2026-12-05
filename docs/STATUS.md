@@ -34,7 +34,8 @@ Russia battle runs on it.
 | 7. Release v0.4.0 | Done: v0.4.0 |
 
 **Open from Phase 4** (none block Phase 5):
-- No map picker in the game: `--map=NAME` or a scenario chooses the map.
+- ~~No map picker in the game~~: done after v0.4.0, the Battles window (top bar) lists the bundled battles and
+  opens any map empty.
 - The far view colours towns as woods; one 7 km wheeled cross-country search on the 8 km map still gives up
   (a search over the road graph first would settle it).
 - Buildings have no interiors; a trench gives no cover of its own; trees stay standing in a trench dug through
@@ -65,7 +66,7 @@ built in-game, saved and reloaded.
   ambush can be built, saved and reloaded in the game (and `game/data/scenarios/convoy_sejny.json` is one).
 - The in-game trigger editor makes one condition and one action per trigger; combined conditions, orders and
   reserves still need the scenario file.
-- Riders can't fire from their carriers; there's no in-game menu of the bundled scenarios (use `--scenario=`).
+- Riders can't fire from their carriers. (The bundled scenarios now have a menu: Battles, after v0.4.0.)
 
 ## Phase 2: done (v0.2.0, real combat model)
 

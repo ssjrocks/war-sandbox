@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_test_map_dressing()
 	_test_far_terrain()
 	_test_bundled_maps()
+	_test_bundled_battles()
 	print("TESTS OK %d" % _count if _failures == 0 else "TESTS FAILED %d of %d" % [_failures, _count])
 	quit(0 if _failures == 0 else 1)
 
@@ -221,6 +222,26 @@ func _test_bundled_maps() -> void:
 		_check(d.tree_count == int(meta["trees"]["count"]) and d.building_count > 1000 and d.road_count > 300,
 			"%s dressed (%d trees, %d buildings, %d roads)" % [n, d.tree_count, d.building_count, d.road_count])
 		d.free()
+
+
+
+## The Battles window's lists: every bundled battle parses, is on a map that ships, and has a name and
+## a description; every map that ships is listed.
+func _test_bundled_battles() -> void:
+	var maps := {}
+	for m in BattleMap.bundled_maps():
+		maps[m["name"]] = m
+	_check(maps.size() == DirAccess.get_directories_at(BattleMap.MAPS).size(), "every map folder is listed (%s)" % ", ".join(maps.keys()))
+	var battles := SandboxUi.bundled_battles()
+	var files := 0
+	for f in DirAccess.get_files_at(SandboxUi.BUNDLED_SCENARIOS):
+		files += int(f.ends_with(".json"))
+	_check(battles.size() == files and files >= 5, "every bundled battle is listed (%d of %d)" % [battles.size(), files])
+	var seen := {}
+	for b in battles:
+		_check(maps.has(b["map"]), "%s is on a map that ships (%s)" % [b["path"].get_file(), b["map"]])
+		_check(String(b["description"]).length() > 40 and not seen.has(b["name"]), "%s has its own name and a description" % b["path"].get_file())
+		seen[b["name"]] = true
 
 
 func _test_far_terrain() -> void:

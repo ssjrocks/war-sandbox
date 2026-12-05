@@ -473,6 +473,9 @@ func _run() -> void:
 	# a tank, saving, deleting. On open ground of their own, with everyone else gone.
 	await _works(sim, cmd, ui, cam)
 
+	# The Battles window lists the bundled battles and maps; a click picks one for Start.
+	await _battles_window(ui)
+
 	# A trigger ends the battle: the result shows and the clock stops.
 	if main.paused:
 		await _key(KEY_SPACE)
@@ -604,6 +607,38 @@ func _works(sim: RefCounted, cmd: Commander, ui: SandboxUi, cam: RtsCamera) -> v
 	ui.works_requested.emit()
 	await _frames(2)
 	_check(not we.visible and not wv.show_mines, "Works again closes it")
+
+
+## Opens the Battles window, picks a battle and then a map by clicking them (without pressing Start,
+## which would reload the scene under the test), and closes it.
+func _battles_window(ui: SandboxUi) -> void:
+	ui.toggle_battles()
+	await _frames(2)
+	_check(ui._battles.visible, "Battles opens the battles window")
+	var names := PackedStringArray()
+	var west_end := -1
+	for i in ui._battle_list.item_count:
+		names.append(ui._battle_list.get_item_text(i))
+		if String((ui._battle_list.get_item_metadata(i) as Dictionary)["path"]).ends_with("/suwalki_west_end.json"):
+			west_end = i
+	_check(ui._battle_list.item_count >= 5 and ui._map_list.item_count >= 3,
+		"it lists the bundled battles and maps (%d, %d)" % [ui._battle_list.item_count, ui._map_list.item_count])
+	_check("; ".join(names).contains("Szypliszki") and "; ".join(names).contains("Suwałki, Poland"),
+		"each battle with its place (%s)" % "; ".join(names))
+	_check(west_end >= 0, "the Suwałki battle is there")
+	if west_end < 0:
+		return
+	await _shot("battles")
+	await _click(ui._battle_list.get_global_rect().position + ui._battle_list.get_item_rect(west_end).get_center())
+	_check(String(ui.battle_choice().get("scenario", "")) == "res://data/scenarios/suwalki_west_end.json"
+		and not ui._battle_start.disabled and ui._battle_about.text.begins_with("A company attack"),
+		"clicking a battle picks it and says what it is (%s)" % ui.battle_choice())
+	await _click(ui._map_list.get_global_rect().position + ui._map_list.get_item_rect(0).get_center())
+	_check(ui.battle_choice().has("map") and ui._battle_list.get_selected_items().is_empty(),
+		"clicking a map picks that instead (%s)" % ui.battle_choice())
+	ui.toggle_battles()
+	await _frames(2)
+	_check(not ui._battles.visible, "Battles again closes it")
 
 
 func _palette_index(ui: SandboxUi, id: String) -> int:

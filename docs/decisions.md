@@ -2,6 +2,17 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: the Battles window (Phase 4 leftover)
+
+Code: `game/scripts/ui/sandbox_ui.gd` (`_build_battles`, `bundled_battles`), `BattleMap.bundled_maps`, `main.gd`
+(`open_map`, `pending_map`).
+- **What**: a Battles button in the top bar opens a window listing the battles that ship (`data/scenarios/*.json`,
+  not the regression set), each with its place and description, and the maps that ship by place and size. Start
+  (or a double click) loads the battle the way Load does, or reloads the scene on the chosen map with no units
+  (no demo battle, even on its own map). Until now a map other than the default needed `--map=` or a scenario file.
+- **Lists from the files**: both lists are read from the folders at start, so a new map or scenario shows up
+  without code changes; `run_tests.gd` checks every bundled battle parses and is on a map that ships.
+
 ## 2026-12-05: Phase 4 step 5, first real maps
 
 Code: `tools/mapforge/make_map.py`; maps `game/assets/maps/budzisko_8km` and `suwalki_town_4km`; scenarios

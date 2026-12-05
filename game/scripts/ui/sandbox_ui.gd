@@ -13,6 +13,9 @@ signal save_requested(path: String)
 signal triggers_requested
 signal works_requested
 signal load_requested(path: String)
+## From the Battles window: a bundled battle (its scenario file), or a map to open with no units.
+signal scenario_chosen(path: String)
+signal map_chosen(map_name: String)
 
 const ROE_FIRE := ["Free", "Tight", "Return fire", "Hold"]
 const ROE_FIRE_TIPS := ["Engage any enemy spotted", "Only enemies made out as hostile (close) or shooting at us",
@@ -28,6 +31,8 @@ Watch: T follow the selection · O orbit · C free camera · L unit labels · I 
 
 ## Where the Save and Load dialogs open.
 const SCENARIO_DIR := "user://scenarios"
+## The battles that ship with the game (the Battles window lists this folder, not its subfolders).
+const BUNDLED_SCENARIOS := "res://data/scenarios/"
 
 var team := 0
 var _list: ItemList
@@ -52,6 +57,11 @@ var _timeline_lines: PackedStringArray = []
 var _outcome: Label
 var _inspector: PanelContainer
 var _inspector_text: Label
+var _battles: PanelContainer  ## the Battles window: bundled battles and empty maps
+var _battle_list: ItemList
+var _map_list: ItemList
+var _battle_about: Label
+var _battle_start: Button
 
 
 func setup(units: Array, orbats: Array, credits_text: String) -> void:
@@ -64,6 +74,7 @@ func setup(units: Array, orbats: Array, credits_text: String) -> void:
 	_build_roe_panel()
 	_build_footer(credits_text)
 	_build_scenario_labels()
+	_build_battles()
 	_refresh()
 
 
@@ -131,6 +142,12 @@ func _build_top_bar() -> void:
 	works.tooltip_text = "Damage and field works on the map: craters, trenches, dragon's teeth, ruins, wrecks, minefields"
 	works.pressed.connect(func() -> void: works_requested.emit())
 	row.add_child(works)
+	var battles := Button.new()
+	battles.text = "Battles"
+	battles.focus_mode = Control.FOCUS_NONE
+	battles.tooltip_text = "Start one of the battles that come with the game, or a map with no units on it"
+	battles.pressed.connect(toggle_battles)
+	row.add_child(battles)
 	for k in 2:
 		var b := Button.new()
 		b.text = ["Save", "Load"][k]
@@ -160,6 +177,113 @@ func _ask_file(saving: bool) -> void:
 	d.canceled.connect(d.queue_free)
 	add_child(d)
 	d.popup_centered_ratio(0.6)
+
+
+## The battles that ship with the game, by name: {path, name, description, map} each.
+static func bundled_battles() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for f in DirAccess.get_files_at(BUNDLED_SCENARIOS):
+		if not f.ends_with(".json"):
+			continue
+		var path := BUNDLED_SCENARIOS + f
+		var s: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if not s is Dictionary:
+			continue
+		var m: Variant = s.get("map", {})
+		out.append({"path": path, "name": String(s.get("name", f.get_basename())),
+			"description": String(s.get("description", "")),
+			"map": String(m.get("name", "")) if m is Dictionary else ""})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a["name"]) < String(b["name"]))
+	return out
+
+
+## The Battles window (hidden until the top bar's Battles button): the bundled battles, each with
+## its description, and the maps to open with no units on them.
+func _build_battles() -> void:
+	_battles = PanelContainer.new()
+	_battles.visible = false
+	_battles.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_battles.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_battles.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var box := VBoxContainer.new()
+	_battles.add_child(box)
+	var title := Label.new()
+	title.text = "Battles"
+	box.add_child(title)
+	_battle_list = ItemList.new()
+	_battle_list.custom_minimum_size = Vector2(620, 150)
+	box.add_child(_battle_list)
+	_battle_about = Label.new()
+	_battle_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_battle_about.custom_minimum_size = Vector2(620, 100)
+	_battle_about.text = "Pick a battle, or a map to fill yourself."
+	box.add_child(_battle_about)
+	var maps_title := Label.new()
+	maps_title.text = "Empty maps"
+	box.add_child(maps_title)
+	_map_list = ItemList.new()
+	_map_list.custom_minimum_size = Vector2(620, 84)
+	box.add_child(_map_list)
+	var row := HBoxContainer.new()
+	_battle_start = Button.new()
+	_battle_start.text = "Start"
+	_battle_start.disabled = true
+	_battle_start.pressed.connect(_start_choice)
+	row.add_child(_battle_start)
+	var close := Button.new()
+	close.text = "Close"
+	close.pressed.connect(func() -> void: _battles.visible = false)
+	row.add_child(close)
+	box.add_child(row)
+	add_child(_battles)
+
+	var places := {}
+	for m in BattleMap.bundled_maps():
+		places[m["name"]] = m["place"]
+		var km := float(m["size_m"]) / 1000.0
+		_map_list.add_item("%s  ·  %.0f × %.0f km" % [m["place"], km, km])
+		_map_list.set_item_metadata(_map_list.item_count - 1, m)
+	for b in bundled_battles():
+		_battle_list.add_item("%s  ·  %s" % [b["name"], places.get(b["map"], b["map"])])
+		_battle_list.set_item_metadata(_battle_list.item_count - 1, b)
+	_battle_list.item_selected.connect(func(i: int) -> void:
+		_map_list.deselect_all()
+		_battle_about.text = String((_battle_list.get_item_metadata(i) as Dictionary)["description"])
+		_battle_start.disabled = false)
+	_map_list.item_selected.connect(func(i: int) -> void:
+		_battle_list.deselect_all()
+		var m: Dictionary = _map_list.get_item_metadata(i)
+		_battle_about.text = "%s, with nothing on it: add units from the palette, works and triggers, then Save." % m["place"]
+		_battle_start.disabled = false)
+	_battle_list.item_activated.connect(func(_i: int) -> void: _start_choice())
+	_map_list.item_activated.connect(func(_i: int) -> void: _start_choice())
+
+
+## Shows or hides the Battles window.
+func toggle_battles() -> void:
+	_battles.visible = not _battles.visible
+
+
+## What Start would open: {"scenario": path} or {"map": name}, or {} with nothing picked.
+func battle_choice() -> Dictionary:
+	var b := _battle_list.get_selected_items()
+	if not b.is_empty():
+		return {"scenario": (_battle_list.get_item_metadata(b[0]) as Dictionary)["path"]}
+	var m := _map_list.get_selected_items()
+	if not m.is_empty():
+		return {"map": (_map_list.get_item_metadata(m[0]) as Dictionary)["name"]}
+	return {}
+
+
+func _start_choice() -> void:
+	var c := battle_choice()
+	if c.has("scenario"):
+		scenario_chosen.emit(String(c["scenario"]))
+	elif c.has("map"):
+		map_chosen.emit(String(c["map"]))
+	else:
+		return
+	_battles.visible = false
 
 
 func _build_roe_panel() -> void:

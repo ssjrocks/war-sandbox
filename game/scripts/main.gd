@@ -42,6 +42,8 @@ var opts := {}
 var catalogue_errors := PackedStringArray()
 ## A scenario to start from after a reload (Load): its JSON text.
 static var pending_scenario := ""
+## A map to open with no units after a reload (the Battles window's empty maps).
+static var pending_map := ""
 var map_name := DEFAULT_MAP
 var scenario := {}  ## the scenario this battle started from (its name, centre and length)
 
@@ -75,7 +77,11 @@ func _ready() -> void:
 	map_name = opts.get("map", DEFAULT_MAP)
 	var text := pending_scenario
 	pending_scenario = ""
-	if opts.has("scenario") and text == "":
+	var picked_map := pending_map
+	pending_map = ""
+	if picked_map != "":
+		map_name = picked_map
+	elif opts.has("scenario") and text == "":
 		text = FileAccess.get_file_as_string(String(opts["scenario"]))
 	if text != "":
 		var problem := _check_scenario(text)
@@ -96,7 +102,7 @@ func _ready() -> void:
 			push_error("scenario: " + e)
 		print("SCENARIO %s: %d units on %s%s" % [scenario.get("name", "?"), sim.unit_count(), map_name,
 			"" if errs.is_empty() else " (with errors)"])
-	elif not opts.has("empty") and map_name == DEFAULT_MAP:  # the demo is laid out for its map
+	elif not opts.has("empty") and picked_map == "" and map_name == DEFAULT_MAP:  # the demo is laid out for its map
 		DemoBattle.spawn(sim)
 		scenario = DemoBattle.data()
 	if opts.has("warmup"):
@@ -190,6 +196,11 @@ func _ready() -> void:
 		var problem := load_scenario(path)
 		if problem != "":
 			ui.show_message("Couldn't load: " + problem))
+	ui.scenario_chosen.connect(func(path: String) -> void:
+		var problem := load_scenario(path)
+		if problem != "":
+			ui.show_message("Couldn't start: " + problem))
+	ui.map_chosen.connect(open_map)
 	ui.roe_requested.connect(func(fire: int, max_range: float, retreat: float) -> void:
 		sim.set_roe(cmd._alive_selected(), fire, max_range, retreat)
 		_refresh_roe())
@@ -354,6 +365,12 @@ func load_scenario(path: String) -> String:
 	pending_scenario = text
 	get_tree().reload_current_scene.call_deferred()
 	return ""
+
+
+## Opens a bundled map with no units on it (the scene reloads).
+func open_map(map_id: String) -> void:
+	pending_map = map_id
+	get_tree().reload_current_scene.call_deferred()
 
 
 ## Scenario triggers: their messages on screen, the timeline, and the end of the battle.

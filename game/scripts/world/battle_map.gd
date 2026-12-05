@@ -20,6 +20,20 @@ static func credits(map_meta: Dictionary) -> String:
 	return "Map: %s. %s" % [map_meta.get("place", map_meta.get("name", "?")), CREDITS]
 
 
+## The maps that ship, by place: {name, place, size_m} each.
+static func bundled_maps() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for n in DirAccess.get_directories_at(MAPS):
+		var path := MAPS + n + "/meta.json"
+		if not FileAccess.file_exists(path):
+			continue
+		var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if meta is Dictionary:
+			out.append({"name": n, "place": String(meta.get("place", n)), "size_m": float(meta.get("size_m", 0.0))})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a["place"]) < String(b["place"]))
+	return out
+
+
 ## {"meta": Dictionary, "heights": PackedFloat32Array}, or {} if the map is missing or incomplete.
 static func load_data(map_name: String) -> Dictionary:
 	var dir := MAPS + map_name
