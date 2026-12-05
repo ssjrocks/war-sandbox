@@ -3,7 +3,7 @@
 //! paths, searched only when the straight way is blocked or slow, and spread over ticks by a budget.
 
 use super::Sim;
-use crate::nav::{Nav, Profile, factor};
+use crate::nav::{Nav, Profile};
 
 /// Cells path searches may expand per tick on average, and at most in one burst.
 pub(super) const NODES_PER_TICK: f32 = 40_000.0;
@@ -18,8 +18,7 @@ pub(super) fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
 /// Speed factor of a class byte for planning: with `prefer_roads` roads count at their speed, else
 /// as open ground (a tactical move goes across country, but a road still gets it through woods).
 pub(super) fn plan_factor(class: u8, p: Profile, prefer_roads: bool) -> f32 {
-    let f = factor(class, p);
-    if prefer_roads { f } else { f.min(1.0) }
+    crate::nav::plan(class, p, prefer_roads)
 }
 
 impl Sim {
@@ -27,6 +26,7 @@ impl Sim {
     pub(super) fn refresh_nav(&mut self) {
         if self.nav_stale {
             self.nav = Nav::build(&self.terrain);
+            self.mark_known_mines();
             self.nav_stale = false;
             for u in &mut self.units {
                 u.path.clear();
@@ -38,12 +38,22 @@ impl Sim {
     pub(super) fn group_profile(&self, members: &[usize]) -> Profile {
         members
             .iter()
-            .map(|m| self.types[self.units[*m].ty].profile)
+            .map(|m| self.unit_profile(*m))
             .reduce(|a, b| Profile {
                 mover: a.mover.worst(b.mover),
                 road: a.road.min(b.road),
+                avoid: a.avoid | b.avoid,
             })
             .unwrap_or(Profile::FOOT)
+    }
+
+    /// Unit `i`'s profile for planning: its type's, keeping out of the minefields its side knows.
+    pub(super) fn unit_profile(&self, i: usize) -> Profile {
+        let u = &self.units[i];
+        Profile {
+            avoid: crate::nav::MINES_KNOWN[(u.team & 1) as usize],
+            ..self.types[u.ty].profile
+        }
     }
 
     /// A path search, counted against the tick's budget and the stats.
@@ -81,8 +91,12 @@ impl Sim {
             return Some(goal);
         };
         let dt = self.cfg.tick;
-        let ty = &self.types[self.units[i].ty];
-        let (profile, reach) = (ty.profile, if ty.vehicle { 5.0 } else { 1.5 });
+        let profile = self.unit_profile(i);
+        let reach = if self.types[self.units[i].ty].vehicle {
+            5.0
+        } else {
+            1.5
+        };
         let plan = |c: u8| plan_factor(c, profile, prefer_roads);
         let u = &mut self.units[i];
         let here = [u.pos[0], u.pos[2]];
@@ -289,6 +303,7 @@ mod tests {
         let btr = Profile {
             mover: Mover::Wheeled,
             road: 2.5,
+            avoid: 0,
         };
         let (mut found, mut tried, mut nodes) = (0, 0, 0usize);
         let t0 = std::time::Instant::now();

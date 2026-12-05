@@ -1,0 +1,187 @@
+{
+  "id": "sejny_outskirts",
+  "name": "Sejny outskirts: the western edge dug in",
+  "description": "A US rifle platoon holds a fire trench along the western edge of Sejny, behind a row of dragon's teeth and a marked anti-tank minefield, with two Abrams in the town behind. The fields in front are cratered by days of shelling, the nearest streets are in ruins and wrecks from an earlier attempt lie in front. A Russian motor rifle platoon and two T-90M come across the fields from the west.",
+  "map": {
+    "kind": "real",
+    "name": "suwalki_4km"
+  },
+  "centre": [
+    -500,
+    400
+  ],
+  "duration_s": 900,
+  "works": [
+    {
+      "kind": "trench",
+      "line": [
+        [
+          -355,
+          280
+        ],
+        [
+          -370,
+          330
+        ],
+        [
+          -360,
+          380
+        ],
+        [
+          -375,
+          430
+        ],
+        [
+          -360,
+          480
+        ],
+        [
+          -370,
+          530
+        ]
+      ],
+      "depth_m": 1.5
+    },
+    {
+      "kind": "teeth",
+      "line": [
+        [
+          -430,
+          290
+        ],
+        [
+          -440,
+          395
+        ]
+      ]
+    },
+    {
+      "kind": "teeth",
+      "line": [
+        [
+          -440,
+          445
+        ],
+        [
+          -430,
+          530
+        ]
+      ]
+    },
+    {
+      "kind": "minefield",
+      "centre": [
+        -520,
+        420
+      ],
+      "radius_m": 60,
+      "mine": "anti_tank",
+      "marked": true,
+      "laid_by": "blue"
+    },
+    {
+      "kind": "minefield",
+      "centre": [
+        -470,
+        300
+      ],
+      "radius_m": 35,
+      "mine": "anti_personnel",
+      "laid_by": "blue"
+    },
+    {
+      "kind": "craters",
+      "centre": [
+        -470,
+        410
+      ],
+      "radius_m": 220,
+      "count": 120
+    },
+    {
+      "kind": "crater",
+      "at": [
+        -610,
+        380
+      ],
+      "radius_m": 6
+    },
+    {
+      "kind": "crater",
+      "at": [
+        -560,
+        500
+      ],
+      "radius_m": 4
+    },
+    {
+      "kind": "ruins",
+      "centre": [
+        -240,
+        400
+      ],
+      "radius_m": 130,
+      "share": 0.5
+    },
+    {
+      "kind": "wreck",
+      "at": [
+        -575,
+        355
+      ],
+      "facing_deg": 80,
+      "unit": "t_90m"
+    },
+    {
+      "kind": "wreck",
+      "at": [
+        -640,
+        470
+      ],
+      "facing_deg": 100,
+      "unit": "btr_82a"
+    }
+  ],
+  "forces": [
+    {
+      "orbat": "us_rifle_platoon",
+      "team": 0,
+      "at": [
+        -350,
+        405
+      ],
+      "facing_deg": 270,
+      "order": "hold"
+    },
+    {
+      "orbat": "us_tank_section",
+      "team": 0,
+      "at": [
+        -300,
+        330
+      ],
+      "facing_deg": 270,
+      "order": "hold"
+    },
+    {
+      "orbat": "ru_motor_rifle_platoon",
+      "team": 1,
+      "at": [
+        -950,
+        420
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    },
+    {
+      "orbat": "ru_tank_section",
+      "team": 1,
+      "at": [
+        -1000,
+        330
+      ],
+      "facing_deg": 90,
+      "order": "advance"
+    }
+  ]
+}

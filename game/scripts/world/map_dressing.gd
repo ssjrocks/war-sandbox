@@ -3,7 +3,8 @@ class_name MapDressing
 extends Node3D
 ## What stands on a mapforge map, from its OpenStreetMap features (features.json) and tree list (trees.f32,
 ## made by mapforge's ground.py from land cover and canopy height):
-## - buildings from their footprints, raised to their heights from the lowest ground under them;
+## - buildings from their footprints, raised to their heights from the lowest ground under them (as ruins
+##   where a scenario's works have ruined them: set_ruins);
 ## - trees, cone conifers and round broadleaves;
 ## - roads and tracks as strips on the ground (bridges as decks on piers between their ends);
 ## - lakes and ponds at the level ground.py worked out for them, rivers as strips;
@@ -33,6 +34,7 @@ const PYLON_HEIGHT := 24.0
 const WIRES := [Vector3(-5.5, 18.0, 0.0), Vector3(5.5, 18.0, 0.0), Vector3(0.0, 23.5, 0.0)]  ## on a pylon, x across the line
 const WALLS := [Color(0.86, 0.82, 0.74), Color(0.92, 0.9, 0.86), Color(0.85, 0.78, 0.62),
 	Color(0.7, 0.45, 0.35), Color(0.75, 0.75, 0.72)]
+const RUBBLE := Color(0.45, 0.42, 0.38)
 const ROOFS := [Color(0.55, 0.22, 0.16), Color(0.42, 0.18, 0.14), Color(0.35, 0.35, 0.37),
 	Color(0.3, 0.26, 0.22)]
 
@@ -45,6 +47,10 @@ var bridge_count := 0
 var water_count := 0
 var barrier_count := 0
 var pylon_count := 0
+var _houses := {}  ## tile (Vector2i) -> its buildings: {poly, centre, base, top, wall, roof, id}
+var _house_meshes := {}  ## tile -> MeshInstance3D
+var _house_mat: StandardMaterial3D
+var _ruined := {}  ## building id -> its tile, for the buildings drawn as ruins
 
 
 func build(dir: String, p_meta: Dictionary, p_heights: PackedFloat32Array) -> void:
@@ -89,7 +95,6 @@ func _tile_of(x: float, z: float) -> Vector2i:
 
 
 func _buildings(feats: Dictionary) -> void:
-	var tiles := {}  # Vector2i -> SurfaceTool
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	for b in feats.get("buildings", []):
@@ -108,25 +113,103 @@ func _buildings(feats: Dictionary) -> void:
 			base = minf(base, ground(v.x, v.y))
 		centre /= poly.size()
 		base -= 0.3  # sink it a little so slopes don't show a gap
-		var top := base + 0.3 + float(b["height"])
 		var key := _tile_of(centre.x, centre.y)
-		if not tiles.has(key):
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			tiles[key] = st
-		_add_building(tiles[key], poly, base, top, WALLS[rng.randi() % WALLS.size()], ROOFS[rng.randi() % ROOFS.size()])
+		if not _houses.has(key):
+			_houses[key] = []
+		(_houses[key] as Array).append({"poly": poly, "centre": centre, "base": base,
+			"top": base + 0.3 + float(b["height"]), "wall": WALLS[rng.randi() % WALLS.size()],
+			"roof": ROOFS[rng.randi() % ROOFS.size()], "id": building_count})
 		building_count += 1
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true  # the colours below are picked as sRGB
-	mat.roughness = 0.9
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for key in tiles:
-		var mi := MeshInstance3D.new()
-		mi.mesh = (tiles[key] as SurfaceTool).commit()
-		mi.material_override = mat
-		mi.visibility_range_end = BUILDING_RANGE
-		add_child(mi)
+	_house_mat = StandardMaterial3D.new()
+	_house_mat.vertex_color_use_as_albedo = true
+	_house_mat.vertex_color_is_srgb = true  # the colours below are picked as sRGB
+	_house_mat.roughness = 0.9
+	_house_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for key in _houses:
+		_house_tile(key)
+
+
+## (Re)builds tile `key`'s buildings as one mesh, the ruined ones as ruins.
+func _house_tile(key: Vector2i) -> void:
+	if _house_meshes.has(key):
+		(_house_meshes[key] as Node).queue_free()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for h in _houses[key]:
+		if _ruined.has(h["id"]):
+			_add_ruin(st, h["poly"], h["base"], h["top"], h["wall"], int(h["id"]))
+		else:
+			_add_building(st, h["poly"], h["base"], h["top"], h["wall"], h["roof"])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _house_mat
+	mi.visibility_range_end = BUILDING_RANGE
+	add_child(mi)
+	_house_meshes[key] = mi
+
+
+## Draws the buildings whose middle is in one of `boxes` ([centre x, centre z, half width, half depth]
+## each, WarSim.ruins()) as ruins, and the rest whole again. Returns how many are ruins.
+func set_ruins(boxes: PackedFloat32Array) -> int:
+	var now := {}
+	for k in range(0, boxes.size() - 3, 4):
+		var c := Vector2(boxes[k], boxes[k + 1])
+		var half := Vector2(boxes[k + 2], boxes[k + 3]) + Vector2(1.5, 1.5)
+		var lo := _tile_of(c.x - half.x, c.y - half.y)
+		var hi := _tile_of(c.x + half.x, c.y + half.y)
+		for tx in range(lo.x, hi.x + 1):
+			for tz in range(lo.y, hi.y + 1):
+				for h in _houses.get(Vector2i(tx, tz), []):
+					var d: Vector2 = (h["centre"] as Vector2) - c
+					if absf(d.x) <= half.x and absf(d.y) <= half.y:
+						now[h["id"]] = Vector2i(tx, tz)
+	var changed := {}
+	for id in now:
+		if not _ruined.has(id):
+			changed[now[id]] = true
+	for id in _ruined:
+		if not now.has(id):
+			changed[_ruined[id]] = true
+	_ruined = now
+	for key in changed:
+		_house_tile(key)
+	return _ruined.size()
+
+
+## A ruin: walls broken off at a jagged height (a fifth to a half of the building's), blackened, round a
+## heap of rubble.
+func _add_ruin(st: SurfaceTool, poly: PackedVector2Array, base: float, top: float, wall: Color, id: int) -> void:
+	var h := top - base
+	var rng := RandomNumberGenerator.new()
+	rng.seed = id + 1
+	var tops := PackedFloat32Array()
+	for k in poly.size():
+		tops.append(base + h * rng.randf_range(0.2, 0.5))
+	var area := 0.0
+	for k in poly.size():
+		var a := poly[k]
+		var b := poly[(k + 1) % poly.size()]
+		area += a.x * b.y - b.x * a.y
+	var sign := 1.0 if area > 0.0 else -1.0
+	var soot := wall.darkened(0.55)
+	for k in poly.size():
+		var k1 := (k + 1) % poly.size()
+		var a := poly[k]
+		var b := poly[k1]
+		var d := (b - a).normalized()
+		var n := Vector3(d.y, 0.0, -d.x) * sign
+		var q := [Vector3(a.x, base, a.y), Vector3(b.x, base, b.y), Vector3(b.x, tops[k1], b.y), Vector3(a.x, tops[k], a.y)]
+		for idx in [0, 1, 2, 0, 2, 3]:
+			st.set_color(soot)
+			st.set_normal(n)
+			st.add_vertex(q[idx])
+	var heap := base + h * 0.15 + 0.3
+	var tri := Geometry2D.triangulate_polygon(poly)
+	for k in tri.size():
+		var v := poly[tri[k]]
+		st.set_color(RUBBLE)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(Vector3(v.x, heap, v.y))
 
 
 func _add_building(st: SurfaceTool, poly: PackedVector2Array, base: float, top: float, wall: Color, roof: Color) -> void:

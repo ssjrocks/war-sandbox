@@ -37,30 +37,37 @@ impl Mover {
     }
 }
 
-/// How a unit gets over the ground: what carries it and how many times its cross-country speed it
-/// goes on a road.
+/// How a unit gets over the ground: what carries it, how many times its cross-country speed it
+/// goes on a road, and class bits its routes keep out of (`MINES_KNOWN`: minefields its side knows).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
     pub mover: Mover,
     pub road: f32,
+    pub avoid: u8,
 }
 
 impl Profile {
     pub const FOOT: Profile = Profile {
         mover: Mover::Foot,
         road: 1.2,
+        avoid: 0,
     };
 }
 
 // Class byte of a nav cell.
-const GOING: u8 = 0b111; // 0 open, 1 road, 2 track, 3 water, 4 wetland
+const GOING: u8 = 0b111; // 0 open, 1 road, 2 track, 3 water, 4 wetland, 5 trench, 6 teeth, 7 rubble
 const ROAD: u8 = 1;
 const TRACK: u8 = 2;
 const WATER: u8 = 3;
 const WETLAND: u8 = 4;
+const TRENCH: u8 = 5;
+const TEETH: u8 = 6;
+const RUBBLE: u8 = 7;
 const BUILDING: u8 = 1 << 3;
 const WOODS: u8 = 1 << 4;
 const TALL_WOODS: u8 = 1 << 5;
+/// Cells of a minefield known to blue (bit 6) and to red (bit 7): their routes keep out of them.
+pub const MINES_KNOWN: [u8; 2] = [1 << 6, 1 << 7];
 
 /// Canopy height (m) from which woods stop tracked vehicles; they push through younger trees.
 pub const TALL_WOODS_M: u8 = 8;
@@ -81,6 +88,23 @@ pub fn factor(class: u8, p: Profile) -> f32 {
             };
         }
         WATER => return 0.0,
+        // Climbing in and out of a trench, between the teeth, over rubble: slow on foot, slow or
+        // impossible for tracks, impossible on wheels.
+        TRENCH => {
+            return match p.mover {
+                Mover::Foot => 0.5,
+                Mover::Tracked => 0.35,
+                Mover::Wheeled => 0.0,
+            };
+        }
+        TEETH => return if p.mover == Mover::Foot { 0.7 } else { 0.0 },
+        RUBBLE => {
+            return match p.mover {
+                Mover::Foot => 0.45,
+                Mover::Tracked => 0.3,
+                Mover::Wheeled => 0.0,
+            };
+        }
         _ => {}
     }
     let mut f = 1.0;
@@ -99,6 +123,16 @@ pub fn factor(class: u8, p: Profile) -> f32 {
         };
     }
     f
+}
+
+/// Speed for planning a route: `factor`, with the cells `p.avoid` names closed, and roads counting
+/// above cross-country speed only when the route keeps to them.
+pub fn plan(class: u8, p: Profile, prefer_roads: bool) -> f32 {
+    if class & p.avoid != 0 {
+        return 0.0;
+    }
+    let f = factor(class, p);
+    if prefer_roads { f } else { f.min(1.0) }
 }
 
 /// The map's ground for movement, about 4 m a cell.
@@ -132,6 +166,7 @@ impl Nav {
                 let (mut n, mut building, mut water, mut wet, mut woods, mut tall) =
                     (0, 0, 0, 0, 0, 0);
                 let (mut road, mut track) = (false, false);
+                let (mut trench, mut teeth, mut rubble) = (false, false, false);
                 for iz in cz * k..((cz + 1) * k).min(hd) {
                     for ix in cx * k..((cx + 1) * k).min(hw) {
                         let i = iz * hw + ix;
@@ -151,13 +186,23 @@ impl Nav {
                             TRACK => track = true,
                             WATER => water += 1,
                             WETLAND => wet += 1,
+                            TRENCH => trench = true,
+                            TEETH => teeth = true,
+                            RUBBLE => rubble = true,
                             _ => {}
                         }
                     }
                 }
-                // A road or track anywhere in the cell makes it one (they're narrower than a cell);
+                // Teeth, a trench or rubble anywhere in the cell make it one (a line of teeth is
+                // narrower than a cell, and must have no gap), then a road or track (likewise);
                 // buildings, water and wetland need most of it, so gaps between houses stay open.
-                let mut c = if road {
+                let mut c = if teeth {
+                    TEETH
+                } else if trench {
+                    TRENCH
+                } else if rubble {
+                    RUBBLE
+                } else if road {
                     ROAD
                 } else if track {
                     TRACK
@@ -225,6 +270,29 @@ impl Nav {
     /// Speed factor for `p` at map point (x, z).
     pub fn factor_at(&self, at: [f32; 2], p: Profile) -> f32 {
         factor(self.class[self.index(at)], p)
+    }
+
+    /// The class byte at map point (x, z).
+    pub fn class_at(&self, at: [f32; 2]) -> u8 {
+        self.class[self.index(at)]
+    }
+
+    /// Sets `bit` on every cell whose middle is within `radius` of `centre`, and on the cell holding
+    /// the centre (a known minefield).
+    pub fn mark(&mut self, centre: [f32; 2], radius: f32, bit: u8) {
+        let c = self.index(centre);
+        self.class[c] |= bit;
+        let lo = self.index([centre[0] - radius, centre[1] - radius]);
+        let hi = self.index([centre[0] + radius, centre[1] + radius]);
+        for iz in lo / self.width..=hi / self.width {
+            for ix in lo % self.width..=hi % self.width {
+                let i = iz * self.width + ix;
+                let m = self.centre(i);
+                if (m[0] - centre[0]).powi(2) + (m[1] - centre[1]).powi(2) <= radius * radius {
+                    self.class[i] |= bit;
+                }
+            }
+        }
     }
 
     /// The lowest of `f` (a speed factor from a class byte) along the straight line from `a` to `b`
@@ -345,10 +413,7 @@ impl Pathfinder {
         max_nodes: usize,
     ) -> Option<Vec<[f32; 2]>> {
         self.expanded = 0;
-        let plan = |c: u8| {
-            let f = factor(c, p);
-            if prefer_roads { f } else { f.min(1.0) }
-        };
+        let plan = |c: u8| plan(c, p, prefer_roads);
         let n = nav.width * nav.depth;
         if self.state.len() != n {
             self.g = vec![0.0; n];
@@ -531,10 +596,12 @@ mod tests {
     const TANK: Profile = Profile {
         mover: Mover::Tracked,
         road: 1.6,
+        avoid: 0,
     };
     const BTR: Profile = Profile {
         mover: Mover::Wheeled,
         road: 2.5,
+        avoid: 0,
     };
 
     fn length(from: [f32; 2], path: &[[f32; 2]]) -> f32 {

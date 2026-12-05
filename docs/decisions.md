@@ -2,6 +2,71 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: Phase 4 step 6, damage and field works
+
+Code: `native/warsim/src/sim/works.rs`, `game/scripts/world/works_view.gd`, `game/scripts/ui/works_editor.gd`.
+- **What**: OpenStreetMap shows places as they were before any war. A scenario's `"works"` put the war on them:
+  - **Crater**: a bowl `radius_m` across (default 2.5 m, a 152/155 mm shell's), half as deep, with a raised lip.
+    From 3 m, the broken ground round it stops wheels.
+  - **Shell holes**: `count` craters scattered over a circle, 1.5 m up to `size_m`.
+  - **Trench**: a cut about 3 m wide and `depth_m` deep (default 1.5), spoil heaped 0.5 m along both sides. Crossing
+    it is slow on foot (0.5) and in a tank (0.35); wheels can't. It clears the woods it is dug through.
+  - **Dragon's teeth** along a line: vehicles can't pass; soldiers climb through at 0.7.
+  - **Ruins**: a share of the buildings whose middle is in a circle, which ones drawn from the work itself. They
+    become rubble a third of their height: a new obstacle kind (3) that blocks sight and rounds like a building but
+    isn't one for paths. Going: foot 0.45, tracked 0.3, wheels can't.
+  - **Wreck**: a catalogue vehicle's hull (plus 0.5 m) as a 2 m obstacle, facing like a force.
+  - **Minefield**: anti-tank (one per 40 m^2) or anti-personnel (one per 10 m^2) over a circle; `marked`, `laid_by`.
+- **Order doesn't matter**: works go onto a copy of the terrain as it was before any of them, so the editor can add
+  and take away any of them. The random parts are seeded from the work's own JSON, so a work gives the same craters,
+  ruins and mines every time. A minefield keeps its state (which mines are gone, who knows of it) while it's
+  unchanged.
+- **Mines**:
+  - They are checked after movement, for units moving faster than 0.2 m/s, through 4 m buckets.
+  - Anti-tank: a mine inside a vehicle's hull rectangle always breaks its running gear and gets through the belly
+    of a tracked vehicle 3 times in 10, a wheeled one 6 in 10.
+  - Anti-personnel: a mine within 0.45 m of a soldier wounds that soldier. Others within 3 m may be wounded, and
+    everyone within 12 m is suppressed. Vehicles crush them harmlessly.
+- **Who knows**: the side that laid a field, both if it's marked, and a side that sets one off. Each side's known
+  fields are marked on the route grid with a bit of their own. Route planning (`nav::plan`) treats them as
+  impassable for that side; speed on the ground ignores them.
+  - The marked-field regression found that flat maps had no route grid at all, so nothing could plan round a field.
+    A map with minefields now always gets one.
+  - `minefield_unknown`: a BTR column on a march through an unmarked field sets off 1.45 mines a run on average.
+    The leading vehicles learn of it, and the rest of the column plans round. `minefield_marked`: the same field
+    with signs costs 0 mines. The battle runner has a new metric, `mines`.
+- **Drawing**:
+  - Terrain3D's heights are copied from the simulation's over the ground a work changed. Its colour map turns brown,
+    the more the deeper it's dug or the higher it's heaped. The old height and colour go back exactly when the work
+    goes.
+  - Dragon's teeth are two staggered rows of concrete pyramids, 1.7 m apart.
+  - Wrecks are the vehicle's model in the burnt material.
+  - Ruined buildings: MapDressing now keeps its buildings per 512 m tile and rebuilds a tile when its ruins change.
+    A ruin's walls are broken off at a fifth to a half of the building's height, blackened, round a heap of rubble.
+  - Minefields: red warning triangles every 15 m round the marked ones. While the works editor is open, every
+    field gets a ring and its live mines are shown. Otherwise only the fields the viewing side knows get a ring
+    (both sides' in the all-seeing view).
+  - Mines going off flash and throw up earth (event code 5), big for anti-tank and small for anti-personnel.
+- **Editor**: the top bar's Works button opens a list (Delete selected, Delete all) and a form.
+  - The Commander gained tools beside the trigger editor's area painting:
+    - A click places a crater, or a wreck, which faces the way it's dragged.
+    - Press at a centre and drag out for shell holes, ruins and minefields.
+    - Drag along a line for trenches and teeth.
+  - Shift keeps placing. Ctrl+Z / Ctrl+Y undo and redo works (as the JSON before and after), and Save writes them
+    into the scenario.
+  - Godot reads every JSON number as a float and would write counts back as `30.0`, which serde refuses for an
+    integer. The editor sends whole numbers as integers.
+- **Showcase**: `data/scenarios/sejny_outskirts.json`, a platoon in a trench along the western edge of Sejny
+  behind teeth and a marked anti-tank field, the fields cratered, the nearest streets ruined, two wrecks in front.
+- **Cost**: its 11 works draw in 18 ms at load (1,463 ground samples, 226 teeth, 15 ruins). An edit redraws only
+  the ground of the works that came or went, then re-uploads Terrain3D's height and colour maps.
+- **Not done**:
+  - Trees stay standing in a trench dug through woods, though the simulation clears them for sight.
+  - No barbed wire, and no anti-tank ditch beyond a deep trench.
+  - Shelling during a battle doesn't make craters.
+  - A trench gives no cover of its own. Soldiers stand on its floor, so the cut and the spoil hide them like any
+    fold in the ground.
+
 ## 2026-12-04: Phase 4 step 4, far terrain round the map
 
 Code: `tools/mapforge/far_terrain.py`, `game/scripts/world/far_terrain.gd`.

@@ -39,6 +39,7 @@ mod paths;
 mod roe;
 mod sensors;
 mod triggers;
+mod works;
 pub use armour::Zone;
 pub use editing::UnitRecord;
 pub use group_ai::{Activity, Advance, GroupConfig, Tactic};
@@ -48,6 +49,7 @@ pub use orders::{AfterOrders, Formation, Script, Task, Until};
 pub use roe::{Fire, Roe, RoeSettings};
 pub use sensors::{Contact, SensorConfig, Smoke};
 pub use triggers::{Action, Condition, Outcome, Side, Trigger, TriggerState};
+pub use works::{Mine, Minefield, Ruin, Work};
 
 #[derive(Clone, Debug)]
 pub struct SimConfig {
@@ -134,6 +136,8 @@ pub struct Stats {
     pub paths: u64,
     pub path_fails: u64,
     pub path_nodes: u64,
+    /// Mines set off.
+    pub mines: u64,
     pub expired: u64,
     pub los_checks: u64,
 }
@@ -354,6 +358,12 @@ pub enum Event {
     Explosion { pos: [f32; 3], ammo: u16 },
     /// Trigger number `index` (in `Sim::triggers`) fired.
     Trigger { index: u32 },
+    /// A mine went off under `unit` (u32::MAX: under a vehicle that crushed an anti-personnel mine).
+    Mine {
+        pos: [f32; 3],
+        unit: u32,
+        anti_tank: bool,
+    },
 }
 
 /// Uniform grid over the map holding unit indices, rebuilt each tick (counting sort).
@@ -479,6 +489,13 @@ pub struct Sim {
     nav_stale: bool,
     pathfinder: crate::nav::Pathfinder,
     path_budget: f32,
+    /// The scenario's works; the terrain as it was before them (None: no works); whether they need
+    /// putting on the map again (the terrain was changed under them); their minefields and ruins.
+    works: Vec<Work>,
+    works_base: Option<Heightfield>,
+    works_dirty: bool,
+    minefields: Vec<Minefield>,
+    ruins: Vec<Ruin>,
     events: Vec<Event>,
     stats: Stats,
 }
@@ -535,6 +552,11 @@ impl Sim {
             nav_stale: true,
             pathfinder: Default::default(),
             path_budget: 0.0,
+            works: Vec::new(),
+            works_base: None,
+            works_dirty: false,
+            minefields: Vec::new(),
+            ruins: Vec::new(),
             events: Vec::new(),
             stats: Stats::default(),
         };
@@ -662,6 +684,7 @@ impl Sim {
                         MobilityKind::Wheeled => crate::nav::Mover::Wheeled,
                     },
                     road: (u.mobility.road_kmh / u.mobility.offroad_kmh.max(0.1)).max(1.0),
+                    avoid: 0,
                 },
                 turn_rate: match u.mobility.kind {
                     MobilityKind::Foot => 6.0,
@@ -723,8 +746,14 @@ impl Sim {
         self.type_index.get(id).copied()
     }
     /// The ground, to add what stands on it (`Heightfield::set_obstacles`, `set_going`).
+    /// The terrain to change. With works on the map, it's the terrain from before them (they go
+    /// back on at the next step).
     pub fn terrain_mut(&mut self) -> &mut Heightfield {
         self.nav_stale = true;
+        if let Some(base) = self.works_base.take() {
+            self.terrain = base;
+            self.works_dirty = true;
+        }
         &mut self.terrain
     }
     /// The ground for movement, if the map has obstacle or going layers.
@@ -1017,6 +1046,9 @@ impl Sim {
 
     /// Advances the simulation by one tick.
     pub fn step(&mut self) {
+        if self.works_dirty {
+            self.apply_works();
+        }
         self.refresh_nav();
         self.path_budget = (self.path_budget + paths::NODES_PER_TICK).min(paths::NODES_BURST);
         self.grid.rebuild(&self.units);
@@ -1036,6 +1068,7 @@ impl Sim {
                 (u.pos[2] - b[2]) / dt,
             ];
         }
+        self.check_mines();
         self.fire_mounts();
         self.update_projectiles();
         self.time += self.cfg.tick as f64;

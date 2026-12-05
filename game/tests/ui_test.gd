@@ -469,6 +469,10 @@ func _run() -> void:
 	_check(main._check_scenario('{"map": {"kind": "flat", "size_m": 100}, "forces": []}') != "", "flat maps are refused")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 
+	# Map works: each kind drawn on the map with the editor's tools, undo and redo, a minefield set off by
+	# a tank, saving, deleting. On open ground of their own, with everyone else gone.
+	await _works(sim, cmd, ui, cam)
+
 	# A trigger ends the battle: the result shows and the clock stops.
 	if main.paused:
 		await _key(KEY_SPACE)
@@ -479,6 +483,127 @@ func _run() -> void:
 	_check(main.paused, "and stops the clock")
 
 	_finish()
+
+
+func _works(sim: RefCounted, cmd: Commander, ui: SandboxUi, cam: RtsCamera) -> void:
+	var everyone := PackedInt32Array()
+	for i in sim.unit_count():
+		everyone.append(i)
+	sim.remove_units(everyone)
+	var ws := Vector3(-1408, 0, 152)  # 240 m of open, nearly flat fields
+	cam.look_from(ws, 0.0, deg_to_rad(60.0), 300.0)
+	await _frames(3)
+	ui.works_requested.emit()
+	await _frames(2)
+	var we: WorksEditor = main.works_editor
+	var wv: WorksView = main.works_view
+	var data: Terrain3DData = main.map.terrain.data
+	_check(we.visible and wv.show_mines and not main.triggers.visible, "Works opens the works editor")
+	# A crater: click the spot.
+	we._kind.select(0)
+	we._kind_changed()
+	we._num.value = 4.0
+	we._place.pressed.emit()
+	_check(cmd.point_callback.is_valid(), "Place waits for a click")
+	await _key(KEY_ESCAPE)
+	_check(not cmd.tool_armed(), "Esc stops placing")
+	var probe := Vector3(ws.x - 60.0, 0.0, ws.z - 40.0)
+	var before := data.get_height(probe)
+	we._place.pressed.emit()
+	await _click(_screen(probe.x, probe.z))
+	var list := we.works()
+	_check(list.size() == 1 and list[0]["kind"] == "crater", "a click makes a crater (%s)" % [list])
+	if list.size() == 1:
+		probe = Vector3(float(list[0]["at"][0]), 0.0, float(list[0]["at"][1]))
+	_check(absf(data.get_height(probe) - sim.height_at(probe.x, probe.z)) < 0.05 and data.get_height(probe) < before - 1.5,
+		"the drawn ground follows the crater (%.2f, sim %.2f, was %.2f)" % [data.get_height(probe), sim.height_at(probe.x, probe.z), before])
+	await _key(KEY_Z, true)
+	_check(we.works().is_empty() and wv.ground_samples == 0 and absf(data.get_height(probe) - before) < 0.02,
+		"Ctrl+Z takes the crater away, ground and all (%.2f)" % data.get_height(probe))
+	await _key(KEY_Y, true)
+	_check(we.works().size() == 1 and data.get_height(probe) < before - 1.5, "Ctrl+Y puts it back")
+	# A trench and dragon's teeth: drag along the line.
+	for kind in [2, 3]:
+		we._kind.select(kind)
+		we._kind_changed()
+		we._place.pressed.emit()
+		var z := ws.z + (0.0 if kind == 2 else 30.0)
+		var path: Array[Vector2] = []
+		for k in 9:
+			path.append(_screen(ws.x - 80.0 + 20.0 * k, z))
+		await _drag_path(path)
+	list = we.works()
+	_check(list.size() == 3 and list[1]["kind"] == "trench" and list[2]["kind"] == "teeth"
+		and WorksEditor._length(list[1]["line"]) > 140.0, "dragging draws a trench and a row of teeth (%s)" % we.describe(list[1]) if list.size() > 1 else "")
+	_check(sim.height_at(ws.x, ws.z) < data.get_height(Vector3(ws.x, 0, ws.z + 6.0)) - 1.0
+		and absf(data.get_height(Vector3(ws.x, 0, ws.z)) - sim.height_at(ws.x, ws.z)) < 0.05, "the trench is dug in the drawn ground too")
+	_check(wv.tooth_count > 150, "the teeth stand in two rows (%d)" % wv.tooth_count)
+	# A wreck, dragged to face north.
+	we._kind.select(5)
+	we._kind_changed()
+	we._place.pressed.emit()
+	await _drag(_screen(ws.x + 40.0, ws.z + 60.0), _screen(ws.x + 40.0, ws.z + 20.0))
+	list = we.works()
+	var facing := float(list[list.size() - 1].get("facing_deg", -1.0))
+	_check(wv.wreck_count == 1 and (facing < 10.0 or facing > 350.0), "a wreck, facing where it was dragged (%.0f)" % facing)
+	# A marked anti-personnel field (signs round it) and an anti-tank one only Blue knows of.
+	we._kind.select(7)
+	we._kind_changed()
+	we._marked.button_pressed = true
+	we._laid_by.select(0)
+	we._place.pressed.emit()
+	await _drag(_screen(ws.x - 50.0, ws.z + 75.0), _screen(ws.x - 35.0, ws.z + 75.0))
+	we._kind.select(6)
+	we._kind_changed()
+	we._num.value = 200
+	we._marked.button_pressed = false
+	we._laid_by.select(1)
+	we._place.pressed.emit()
+	await _drag(_screen(ws.x, ws.z - 90.0), _screen(ws.x + 30.0, ws.z - 90.0))
+	var fields: Array = sim.minefields()
+	_check(fields.size() == 2 and fields[0]["known_red"] and not fields[1]["known_red"] and fields[1]["known_blue"]
+		and int(fields[1]["live"]) == 200, "two minefields: one marked, one Blue laid (%s)" % [fields])
+	_check(wv.sign_count >= 6, "warning signs round the marked field (%d)" % wv.sign_count)
+	_check(wv._mines.instance_count > 200, "the editor shows the mines (%d)" % wv._mines.instance_count)
+	# Ruins: all the buildings round the first one on the map.
+	var first: Dictionary = (main.map.dressing._houses.values()[0] as Array)[0]
+	var bc: Vector2 = first["centre"]
+	we.add_work({"kind": "ruins", "centre": [bc.x, bc.y], "radius_m": 40.0, "share": 1.0})
+	_check(wv.ruin_count > 0 and sim.ruins().size() > 0, "ruined buildings are drawn as ruins (%d)" % wv.ruin_count)
+	await _shot("works")
+	# A red tank drives into the field Red doesn't know of.
+	var tank_id := ""
+	for t in main.views.type_infos:
+		if t["class"] == "mbt":
+			tank_id = t["id"]
+	var tank: int = sim.spawn_unit(tank_id, 1, Vector3(ws.x, 0, ws.z - 150.0), PI)
+	sim.order_move(PackedInt32Array([tank]), PackedVector3Array([Vector3(ws.x, 0, ws.z - 30.0)]))
+	for k in 60:
+		sim.step(20)
+		await _frames(1)
+		if int(sim.stats()["mines"]) > 0:
+			break
+	fields = sim.minefields()
+	_check(int(sim.stats()["mines"]) > 0 and int(fields[1]["live"]) < 200 and fields[1]["known_red"],
+		"a mine goes off under the tank, and Red learns of the field (%d mines)" % int(sim.stats()["mines"]))
+	_check(we._list.get_item_text(we._list.item_count - 2).contains("%d live" % int(fields[1]["live"])),
+		"the list shows the mines left (%s)" % we._list.get_item_text(we._list.item_count - 2))
+	# Saved with the scenario.
+	var path := "user://ui_test_works.json"
+	_check(main.save_scenario(path) == "", "save with works")
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_check(saved is Dictionary and (saved.get("works", []) as Array).size() == 7, "the save lists the 7 works")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	# Delete one, then all.
+	we._list.select(0)
+	we.delete_selected()
+	_check(we.works().size() == 6 and we.works()[0]["kind"] == "trench", "Delete selected removes the crater")
+	we.delete_all()
+	_check(we.works().is_empty() and wv.ground_samples == 0 and wv.tooth_count == 0 and wv.wreck_count == 0
+		and wv.ruin_count == 0 and wv.sign_count == 0, "Delete all takes everything away (%d samples)" % wv.ground_samples)
+	ui.works_requested.emit()
+	await _frames(2)
+	_check(not we.visible and not wv.show_mines, "Works again closes it")
 
 
 func _palette_index(ui: SandboxUi, id: String) -> int:

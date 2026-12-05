@@ -11,10 +11,11 @@ pub struct Heightfield {
     origin_z: f32,
     heights: Vec<f32>,
     /// What stands on each sample's cell (empty: nothing): kind << 6 | height in whole metres,
-    /// kind 0 open, 1 woods, 2 building (mapforge's obstacles.u8).
+    /// kind 0 open, 1 woods, 2 building (mapforge's obstacles.u8), 3 rubble (a ruin, from a
+    /// scenario's works).
     obstacles: Vec<u8>,
     /// The going on each sample's cell (empty: open everywhere): 0 open, 1 road, 2 track, 3 water,
-    /// 4 wetland (mapforge's going.u8).
+    /// 4 wetland (mapforge's going.u8); 5 trench, 6 dragon's teeth, 7 rubble (a scenario's works).
     going: Vec<u8>,
 }
 
@@ -115,6 +116,24 @@ impl Heightfield {
         &self.going
     }
 
+    /// The heights, row-major.
+    pub fn heights(&self) -> &[f32] {
+        &self.heights
+    }
+
+    /// Heights, obstacles and going to change (a scenario's works); the last two are made (all open)
+    /// if the map has none.
+    pub(crate) fn layers_mut(&mut self) -> (&mut [f32], &mut [u8], &mut [u8]) {
+        let n = self.width * self.depth;
+        if self.obstacles.is_empty() {
+            self.obstacles = vec![0; n];
+        }
+        if self.going.is_empty() {
+            self.going = vec![0; n];
+        }
+        (&mut self.heights, &mut self.obstacles, &mut self.going)
+    }
+
     /// What stands at (x, z) and the height of its top above sea level (the nearest sample's cell).
     pub fn obstacle_at(&self, x: f32, z: f32) -> (Obstacle, f32) {
         if self.obstacles.is_empty() {
@@ -130,7 +149,8 @@ impl Heightfield {
         let b = self.obstacles[i];
         let kind = match b >> 6 {
             1 => Obstacle::Woods,
-            2 => Obstacle::Building,
+            // Rubble stops a line of sight or a round below its top, as the building did.
+            2 | 3 => Obstacle::Building,
             _ => return (Obstacle::Open, f32::NEG_INFINITY),
         };
         (kind, self.heights[i] + (b & 63) as f32)

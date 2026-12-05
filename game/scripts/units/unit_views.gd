@@ -299,6 +299,36 @@ func _make_wreck(v: Dictionary) -> void:
 		(mi as MeshInstance3D).material_override = _wreck_material
 
 
+## The burnt-out hulk of catalogue unit `unit_id` (a dark box of its size, or 7 x 2.4 x 3.5 m if the
+## catalogue hasn't got it), for a map's wrecks. Not added to the tree.
+func wreck_model(unit_id: String) -> Node3D:
+	var info := {}
+	for t in type_infos:
+		if t["id"] == unit_id:
+			info = t
+	var node: Node3D
+	if not info.is_empty() and ResourceLoader.exists(MODELS % info["model"]):
+		node = load(MODELS % info["model"]).instantiate()
+	else:
+		node = MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = info.get("size", Vector3(3.5, 2.4, 7.0))
+		box.size.y = minf(box.size.y, 2.4)
+		(node as MeshInstance3D).mesh = box
+		node.position.y = box.size.y * 0.5
+		var holder := Node3D.new()
+		holder.add_child(node)
+		node = holder
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = _wreck_material
+	return node
+
+
+## The basis of something standing on the ground at `p`, facing `heading` (radians about +Y).
+func ground_basis(p: Vector3, heading: float) -> Basis:
+	return _ground_basis(p, heading)
+
+
 ## Yaw about +Y, tilted to the ground's slope under the unit.
 func _ground_basis(p: Vector3, heading: float) -> Basis:
 	var e := 2.5

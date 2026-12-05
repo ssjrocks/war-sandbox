@@ -11,6 +11,7 @@ signal speed_requested(index: int)  ## -1 = toggle pause
 signal roe_requested(fire: int, max_range_m: float, retreat_at: float)
 signal save_requested(path: String)
 signal triggers_requested
+signal works_requested
 signal load_requested(path: String)
 
 const ROE_FIRE := ["Free", "Tight", "Return fire", "Hold"]
@@ -124,6 +125,12 @@ func _build_top_bar() -> void:
 	trig.tooltip_text = "Show the battle's triggers and add new ones"
 	trig.pressed.connect(func() -> void: triggers_requested.emit())
 	row.add_child(trig)
+	var works := Button.new()
+	works.text = "Works"
+	works.focus_mode = Control.FOCUS_NONE
+	works.tooltip_text = "Damage and field works on the map: craters, trenches, dragon's teeth, ruins, wrecks, minefields"
+	works.pressed.connect(func() -> void: works_requested.emit())
+	row.add_child(works)
 	for k in 2:
 		var b := Button.new()
 		b.text = ["Save", "Load"][k]
