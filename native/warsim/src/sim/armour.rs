@@ -9,7 +9,7 @@
 //! - **Blast**: rounds with a `blast` burst where they hit. Exposed soldiers within the lethal radius
 //!   are usually hit, fragments reach out to the fragment radius ever more thinly (∝ 1/r²), the
 //!   ground between shields, lying down helps a lot (exposure 1 standing, 0.5 crouching, 0.15
-//!   prone); everyone within three fragment radii is suppressed.
+//!   prone or standing to in a trench); everyone within three fragment radii is suppressed.
 
 use super::{Event, ImpactKind, Sim, Stance};
 use crate::catalogue::{AmmoKind, Protection};
@@ -155,6 +155,8 @@ impl Sim {
             // Fragments from a ground burst fly outward and upward: a man lying flat shows them a
             // small fraction of what a standing one does.
             let exposure = match self.units[u].stance {
+                // Standing to in a trench, he shows the burst as little as a man lying flat.
+                _ if self.standing_to(u).is_some() => 0.15,
                 Stance::Stand => 1.0,
                 Stance::Crouch => 0.5,
                 Stance::Prone => 0.15,

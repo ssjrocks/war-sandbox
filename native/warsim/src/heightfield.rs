@@ -116,6 +116,20 @@ impl Heightfield {
         &self.going
     }
 
+    /// The going byte of the sample nearest (x, z): 0 (open) if the map has none.
+    pub fn going_at(&self, x: f32, z: f32) -> u8 {
+        if self.going.is_empty() {
+            return 0;
+        }
+        let ix = ((x - self.origin_x) / self.cell)
+            .round()
+            .clamp(0.0, (self.width - 1) as f32);
+        let iz = ((z - self.origin_z) / self.cell)
+            .round()
+            .clamp(0.0, (self.depth - 1) as f32);
+        self.going[iz as usize * self.width + ix as usize]
+    }
+
     /// The heights, row-major.
     pub fn heights(&self) -> &[f32] {
         &self.heights

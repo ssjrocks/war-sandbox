@@ -189,6 +189,8 @@ impl Sim {
             rate *= c.vehicle_size;
         } else {
             rate *= match t.stance {
+                // Head and shoulders over a trench's parapet: as small as a man lying down.
+                _ if self.standing_to(target).is_some() => c.prone,
                 Stance::Stand => 1.0,
                 Stance::Crouch => c.crouch,
                 Stance::Prone => c.prone,

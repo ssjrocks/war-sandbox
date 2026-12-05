@@ -92,6 +92,13 @@ pub(super) const CROUCH: Profile = Profile {
     centre: 0.6,
     radius: 0.38,
 };
+/// A soldier on a trench's fire step, measured from the top of the parapet: his eyes just over it,
+/// only his head and shoulders showing.
+pub(super) const FIRE_STEP: Profile = Profile {
+    eye: 0.25,
+    centre: 0.1,
+    radius: 0.25,
+};
 pub(super) const PRONE: Profile = Profile {
     eye: 0.45,
     centre: 0.25,
@@ -367,6 +374,7 @@ impl Sim {
 
     /// Soldiers who are fighting and not moving check, every `cover_interval`, whether a spot within
     /// `cover_radius` hides them from the enemy they face better than where they lie, and crawl there.
+    /// Soldiers holding near a trench get into it; in one, they stay.
     fn look_for_cover(&mut self, cfg: &super::InfantryConfig) {
         let dt = self.cfg.tick;
         for i in 0..self.units.len() {
@@ -376,10 +384,19 @@ impl Sim {
                 || u.cover_goal.is_some()
                 || self.broken(u.group)
                 || self.groups.get(u.group as usize).is_some_and(|g| g.strict)
+                || self.parapet(i).is_some()
             {
-                continue;
+                continue; // (in a trench: there's no better cover about)
             }
             let threat = u.mounts.iter().map(|m| m.target).find(|t| *t != NO_TARGET);
+            if matches!(u.order, Order::Hold) && !u.moving {
+                // Holding next to a trench: man it.
+                if let Some(p) = self.trench_spot([u.pos[0], u.pos[2]]) {
+                    self.units[i].cover_goal = Some(p);
+                    self.stats.cover_moves += 1;
+                    continue;
+                }
+            }
             let u = &mut self.units[i];
             u.cover_in -= dt;
             let Some(threat) = threat else { continue };
@@ -391,13 +408,18 @@ impl Sim {
             let their_eye = self.eye(threat as usize);
             let their_centre = self.centre(threat as usize);
             let score = |sim: &Sim, p: [f32; 2]| -> f32 {
+                let d = ((p[0] - here[0]).powi(2) + (p[1] - here[1]).powi(2)).sqrt();
+                if sim.works_base.is_some()
+                    && sim.terrain.going_at(p[0], p[1]) == super::works::GOING_TRENCH
+                {
+                    return 3.5 - d / 15.0; // hidden and seeing, from a trench's fire step
+                }
                 let y = sim.terrain.height_at(p[0], p[1]);
                 let body = [p[0], y + super::infantry::PRONE.centre, p[1]];
                 let eye = [p[0], y + super::infantry::PRONE.eye, p[1]];
                 // Hidden by the ground or a wall, or partly by trees (woods thin the view).
                 let hidden = 1.0 - sim.terrain.see_through(their_eye, body);
                 let sees = sim.terrain.see_through(eye, their_centre) > 0.3;
-                let d = ((p[0] - here[0]).powi(2) + (p[1] - here[1]).powi(2)).sqrt();
                 2.0 * hidden + 1.5 * sees as u8 as f32 - d / 15.0
             };
             let current = score(self, here);

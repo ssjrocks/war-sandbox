@@ -43,7 +43,7 @@ mod works;
 pub use armour::Zone;
 pub use editing::UnitRecord;
 pub use group_ai::{Activity, Advance, GroupConfig, Tactic};
-use infantry::{CROUCH, PRONE, near_miss};
+use infantry::{CROUCH, FIRE_STEP, PRONE, near_miss};
 pub use infantry::{Group, InfantryConfig, Morale, Stance, Wound};
 pub use orders::{AfterOrders, Formation, Script, Task, Until};
 pub use roe::{Fire, Roe, RoeSettings};
@@ -1104,6 +1104,9 @@ impl Sim {
 
     fn eye(&self, i: usize) -> [f32; 3] {
         let u = &self.units[i];
+        if let Some(p) = self.standing_to(i) {
+            return [u.pos[0], p + FIRE_STEP.eye, u.pos[2]];
+        }
         let h = match u.stance {
             Stance::Prone => PRONE.eye,
             Stance::Crouch => CROUCH.eye,
@@ -1114,13 +1117,23 @@ impl Sim {
 
     /// The point enemies aim at.
     fn centre(&self, i: usize) -> [f32; 3] {
+        self.target_sphere(i).0
+    }
+
+    /// A soldier's aim point and hit radius: by stance, or his head and shoulders over the parapet
+    /// when he stands to in a trench.
+    fn target_sphere(&self, i: usize) -> ([f32; 3], f32) {
         let u = &self.units[i];
-        let h = match u.stance {
-            Stance::Prone => PRONE.centre,
-            Stance::Crouch => CROUCH.centre,
-            Stance::Stand => self.types[u.ty].size[1] * 0.55,
+        if let Some(p) = self.standing_to(i) {
+            return ([u.pos[0], p + FIRE_STEP.centre, u.pos[2]], FIRE_STEP.radius);
+        }
+        let ty = &self.types[u.ty];
+        let (h, r) = match u.stance {
+            Stance::Prone => (PRONE.centre, PRONE.radius),
+            Stance::Crouch => (CROUCH.centre, CROUCH.radius),
+            Stance::Stand => (ty.size[1] * 0.55, ty.size[0] * 0.75),
         };
-        [u.pos[0], u.pos[1] + h, u.pos[2]]
+        ([u.pos[0], u.pos[1] + h, u.pos[2]], r)
     }
 
     /// Detection scans (each unit on its own timer), then each mount picks the nearest enemy it can
@@ -1412,6 +1425,7 @@ impl Sim {
             let u = &self.units[i];
             let alerted = alert[self.units[i].team.min(1) as usize];
             let stop = |sim: &mut Sim, arrived: bool| {
+                let in_trench = soldier && sim.parapet(i).is_some();
                 let u = &mut sim.units[i];
                 u.moving = false;
                 if arrived {
@@ -1421,7 +1435,14 @@ impl Sim {
                         u.order = Order::Hold;
                     }
                 }
-                if soldier && fighting_advance {
+                if in_trench {
+                    // In a trench: stand to on its fire step, or duck while pinned down.
+                    if suppressed {
+                        u.stance = Stance::Prone;
+                    } else if u.stance == Stance::Prone || engaged || alerted || fighting_advance {
+                        u.stance = Stance::Crouch;
+                    }
+                } else if soldier && fighting_advance {
                     // Covering the group's bound, or fighting it out: from the ground.
                     u.stance = Stance::Prone;
                 } else if soldier && (engaged || suppressed || alerted || u.stance != Stance::Stand)
@@ -1967,12 +1988,7 @@ impl Sim {
                 let half = [ty.size[0] * 0.5, ty.size[1] * 0.5, ty.size[2] * 0.5];
                 segment_obb(a, b, c, half, unit.heading)
             } else {
-                let (h, r) = match unit.stance {
-                    Stance::Prone => (PRONE.centre, PRONE.radius),
-                    Stance::Crouch => (CROUCH.centre, CROUCH.radius),
-                    Stance::Stand => (ty.size[1] * 0.55, ty.size[0] * 0.75),
-                };
-                let c = [unit.pos[0], unit.pos[1] + h, unit.pos[2]];
+                let (c, r) = self.target_sphere(u);
                 let (t, d2) = closest_approach(a, b, c);
                 if d2 <= r * r {
                     Some((t, (1u8, [0.0, 0.0, 0.0])))

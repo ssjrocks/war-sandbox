@@ -2,6 +2,26 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: a trench's fire step (Phase 4 leftover)
+
+Code: `Sim::parapet`, `Sim::standing_to`, `Sim::trench_spot` (`native/warsim/src/sim/works.rs`), `FIRE_STEP`
+(`infantry.rs`), `Sim::eye` / `target_sphere` (`mod.rs`); `fire_step_lift` for drawing.
+- **Problem**: a trench was only cut ground. On a map's 4 m grid a 1.5 m trench with its spoil put a soldier's
+  eyes below the parapet, so men in one could neither see nor be seen: 8 riflemen in a trench against 8 at
+  300 m lost nobody and hit nobody in a minute. And a platoon placed beside a trench (Sejny) mostly wasn't in it.
+- **Fire step**: a soldier in a trench (the height sample nearest him is a trench's) who isn't lying down
+  stands to: eyes 0.25 m over the parapet (the ground as it was there plus the spoil), only head and
+  shoulders to hit (a 0.25 m sphere 0.1 m over the parapet), spotted as hard as a man lying down, and as
+  exposed to a burst as one. Lying down in a trench is ducking on its floor: out of sight, unable to fire,
+  and safe from bursts outside the trench.
+- **Behaviour**: in a trench, a pinned soldier ducks and stands to again when it eases; a soldier holding
+  within 30 m of a trench walks into it (crouched, to the nearest point on its line); in one, he doesn't look
+  for other cover, and a trench nearby is the best cover the cover search can find.
+- **Measured** (8 riflemen manning a trench, then 8 riflemen at 300 m, 60 s; 40 seeds): the trench side lost
+  68 men against 127 in the open, and hit about as many (164 against 140; 69 against 71 over the first 20
+  seeds alone). A 125 mm HE burst 6 m in front of the trench hits nobody ducked. Sejny outskirts (100 runs): Blue wins 81 % (72 % before), loses 4.6 men (7.3).
+- **Drawing**: a man standing to is drawn raised by `fire_step_lift`, so his head shows over the parapet.
+
 ## 2026-12-05: heights from the terrain regions, one copy per map (Phase 4 leftover)
 
 Code: `BattleMap.load_data`, `BattleMap.heights_from_regions`, `BattleMap.build`; `game/export_presets.cfg`.
@@ -169,8 +189,8 @@ Code: `native/warsim/src/sim/works.rs`, `game/scripts/world/works_view.gd`, `gam
     the trees within 2 m of a trench's line, and puts them back when the trench goes).
   - No barbed wire, and no anti-tank ditch beyond a deep trench.
   - Shelling during a battle doesn't make craters.
-  - A trench gives no cover of its own. Soldiers stand on its floor, so the cut and the spoil hide them like any
-    fold in the ground.
+  - ~~A trench gives no cover of its own~~ (fixed after v0.4.0: men stand to on its fire step and duck in it,
+    see "a trench's fire step").
 
 ## 2026-12-04: Phase 4 step 4, far terrain round the map
 

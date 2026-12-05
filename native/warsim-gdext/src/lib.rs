@@ -903,9 +903,12 @@ impl WarSim {
                 Wound::Killed => "killed",
             },
         );
+        let in_trench = sim.parapet(index as usize).is_some();
         d.set(
             "stance",
             match u.stance {
+                _ if in_trench && u.stance == Stance::Prone => "ducked in a trench",
+                _ if in_trench => "standing to in a trench",
                 Stance::Stand => "standing",
                 Stance::Crouch => "crouching",
                 Stance::Prone => "prone",
@@ -1429,7 +1432,8 @@ impl WarSim {
                 && !sim.types()[u.ty].vehicle
                 && hidden.get(i).is_none_or(|h| *h == 0);
             let s = if show { 1.0 } else { 0.0 };
-            let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
+            let mut p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
+            p[1] += sim.fire_step_lift(i); // up on a trench's fire step
             let c = TEAM_COLOURS[(u.team as usize).min(1)];
             // Rows of the basis then the origin, as Godot's MultiMesh buffer wants them.
             let row = if u.stance == Stance::Prone {
@@ -1478,7 +1482,8 @@ impl WarSim {
                 && u.aboard.is_none()
                 && ty.vehicle == vehicles
                 && hidden.get(i).is_none_or(|h| *h == 0);
-            let p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
+            let mut p = lerp3(self.prev_pos.get(i).copied().unwrap_or(u.pos), u.pos, alpha);
+            p[1] += sim.fire_step_lift(i);
             let top = match u.stance {
                 Stance::Prone => 0.5,
                 Stance::Crouch => ty.size[1] * 0.6,

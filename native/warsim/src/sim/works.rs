@@ -11,7 +11,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Event, Side, Sim};
+use super::{Event, Side, Sim, Stance};
 use crate::Heightfield;
 use crate::rng::Rng;
 
@@ -106,6 +106,8 @@ const CRATER_LIP: f32 = 0.2;
 const LINE_HALF_WIDTH: f32 = 1.5;
 const SPOIL_WIDTH: f32 = 2.0;
 const SPOIL_HEIGHT: f32 = 0.5;
+/// Soldiers holding this close to a trench get into it (m).
+const TRENCH_REACH: f32 = 30.0;
 /// A ruin's height over the building's.
 const RUIN_HEIGHT: f32 = 0.35;
 /// A wreck's height (m), and its size when the catalogue hasn't got the unit (width, length).
@@ -124,7 +126,7 @@ const AT_BELLY: [f32; 2] = [0.3, 0.6];
 const MINE_CELL: f32 = 4.0;
 
 // Going codes the works write (see `Heightfield::going`), and the rubble obstacle kind.
-const GOING_TRENCH: u8 = 5;
+pub(super) const GOING_TRENCH: u8 = 5;
 const GOING_TEETH: u8 = 6;
 const GOING_RUBBLE: u8 = 7;
 const KIND_BUILDING: u8 = 2;
@@ -340,7 +342,13 @@ pub struct Ruin {
 
 /// Distance from `p` to the polyline `line`.
 fn to_line(p: [f32; 2], line: &[[f32; 2]]) -> f32 {
-    let mut best = f32::INFINITY;
+    let q = on_line(p, line);
+    ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt()
+}
+
+/// The point of a line nearest `p`.
+fn on_line(p: [f32; 2], line: &[[f32; 2]]) -> [f32; 2] {
+    let mut best = (f32::INFINITY, line.first().copied().unwrap_or(p));
     for w in line.windows(2) {
         let (a, b) = (w[0], w[1]);
         let ab = [b[0] - a[0], b[1] - a[1]];
@@ -351,9 +359,12 @@ fn to_line(p: [f32; 2], line: &[[f32; 2]]) -> f32 {
             0.0
         };
         let q = [a[0] + ab[0] * t, a[1] + ab[1] * t];
-        best = best.min(((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt());
+        let d2 = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+        if d2 < best.0 {
+            best = (d2, q);
+        }
     }
-    best
+    best.1
 }
 
 /// Calls `f(index, x, z)` for every height sample within the box `lo`..`hi` (map metres).
@@ -588,6 +599,55 @@ impl Sim {
         self.works = works;
         self.apply_works();
         Ok(())
+    }
+
+    /// The top of the parapet over soldier `i` when he's in a trench (the ground as it was there, plus
+    /// the spoil); None out of one, aboard, or for a vehicle.
+    pub fn parapet(&self, i: usize) -> Option<f32> {
+        let base = self.works_base.as_ref()?;
+        let u = &self.units[i];
+        if u.aboard.is_some() || self.types[u.ty].vehicle {
+            return None;
+        }
+        (self.terrain.going_at(u.pos[0], u.pos[2]) == GOING_TRENCH)
+            .then(|| base.height_at(u.pos[0], u.pos[2]) + SPOIL_HEIGHT)
+    }
+
+    /// The nearest point in a trench within `TRENCH_REACH` of `p`, if there is one.
+    pub(super) fn trench_spot(&self, p: [f32; 2]) -> Option<[f32; 2]> {
+        let mut best = (TRENCH_REACH * TRENCH_REACH, None);
+        for w in &self.works {
+            if let Work::Trench { line, .. } = w {
+                let q = on_line(p, line);
+                let d2 = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+                if d2 <= best.0 {
+                    best = (d2, Some(q));
+                }
+            }
+        }
+        best.1
+    }
+
+    /// The parapet a soldier stands to on a trench's fire step: in a trench and not ducked (a soldier
+    /// lying down in one is crouched on its floor, out of sight).
+    pub fn standing_to(&self, i: usize) -> Option<f32> {
+        if self.units[i].stance == Stance::Prone {
+            return None;
+        }
+        self.parapet(i)
+    }
+
+    /// How far above its position soldier `i` is drawn: up onto the fire step when he stands to in
+    /// a trench (his eyes where the simulation has them), 0 elsewhere.
+    pub fn fire_step_lift(&self, i: usize) -> f32 {
+        self.standing_to(i).map_or(0.0, |p| {
+            let u = &self.units[i];
+            let eye = match u.stance {
+                Stance::Stand => self.types[u.ty].eye_height,
+                _ => super::infantry::CROUCH.eye,
+            };
+            (p + super::infantry::FIRE_STEP.eye - u.pos[1] - eye).max(0.0)
+        })
     }
 
     /// The minefields as they stand.
@@ -885,6 +945,99 @@ mod tests {
         assert_eq!(a.terrain().heights(), b.terrain().heights());
         let low = a.terrain().heights().iter().filter(|h| **h < 99.5).count();
         assert!(low > 30, "{low} samples half a metre down");
+    }
+
+    /// Riflemen holding behind a trench (on a map's 4 m grid) get into it and fight from its fire
+    /// step: eyes over the parapet when standing to, out of sight when ducked. Against riflemen
+    /// 300 m out they lose far fewer men than in the open and hit about as many, and a burst in
+    /// front of the trench misses them ducked.
+    #[test]
+    fn men_in_a_trench_man_it_and_fight_from_its_fire_step() {
+        use crate::sim::Stance;
+        let men_x: Vec<f32> = (0..8).map(|i| -10.5 + 3.0 * i as f32).collect();
+        let make = |trench: bool, seed: u64| {
+            let hf = Heightfield::flat(401, 401, 4.0, 100.0);
+            let mut s = Sim::new(SimConfig::default(), hf, cat(), seed);
+            let line = if trench { "trench" } else { "crater" };
+            s.set_works(json(&format!(
+                r#"[{{"kind":"{line}","{}":{}}}]"#,
+                if trench { "line" } else { "at" },
+                if trench {
+                    "[[-100,-60],[100,-60]]"
+                } else {
+                    "[700,700]"
+                }
+            )))
+            .unwrap();
+            let blue: Vec<u32> = men_x
+                .iter()
+                .map(|x| s.spawn("us_rifleman", 0, *x, -45.0, 0.0).unwrap())
+                .collect();
+            (s, blue)
+        };
+        // Manning it: 15 m behind, in it within 30 s, standing to with eyes over the parapet.
+        let (mut s, blue) = make(true, 1);
+        for _ in 0..600 {
+            s.step();
+        }
+        for &u in &blue {
+            let p = s.parapet(u as usize).expect("in the trench");
+            assert!((p - 100.5).abs() < 0.01, "parapet {p}");
+            assert_eq!(s.standing_to(u as usize), Some(p));
+            let eye = s.eye(u as usize);
+            assert!((eye[1] - 100.75).abs() < 0.01, "eye {eye:?}");
+            assert!(s.terrain().line_of_sight(eye, [eye[0], 101.0, -360.0]));
+            assert!(s.fire_step_lift(u as usize) > 0.5);
+        }
+        // Ducked on the floor: hidden, and a big burst 6 m in front hits nobody.
+        for &u in &blue {
+            s.units[u as usize].stance = Stance::Prone;
+        }
+        let eye = s.eye(blue[0] as usize);
+        assert!(!s.terrain().line_of_sight(eye, [eye[0], 101.0, -360.0]));
+        s.grid.rebuild(&s.units);
+        let he = s.ammo_types().iter().position(|a| a.id == "3of26").unwrap();
+        for _ in 0..20 {
+            s.explode([0.0, 100.0, -66.0], he);
+        }
+        assert!(
+            blue.iter()
+                .all(|&u| s.units[u as usize].wound == crate::sim::Wound::None)
+        );
+        // The fight once they're in, trench against open ground (the open side gets a crater far away,
+        // so both have works).
+        let mut losses = [[0usize; 2]; 2];
+        for (k, trench) in [false, true].into_iter().enumerate() {
+            for seed in 0..20 {
+                let (mut s, _) = make(trench, seed);
+                for _ in 0..600 {
+                    s.step(); // into the trench (or waiting in the open)
+                }
+                for x in &men_x {
+                    s.spawn("ru_rifleman", 1, *x, -360.0, std::f32::consts::PI)
+                        .unwrap();
+                }
+                for _ in 0..1200 {
+                    s.step();
+                }
+                losses[k][0] += 8 - s.alive_count(0);
+                losses[k][1] += 8 - s.alive_count(1);
+            }
+        }
+        let [open, dug_in] = losses;
+        assert!(
+            dug_in[0] * 3 < open[0] * 2,
+            "blue lost {} dug in, {} in the open",
+            dug_in[0],
+            open[0]
+        );
+        // ...and still fight: before the fire step, men in a trench neither saw nor were seen (0 and 0).
+        assert!(
+            dug_in[1] * 10 >= open[1] * 8,
+            "red lost {} against the trench, {} against the open",
+            dug_in[1],
+            open[1]
+        );
     }
 
     #[test]
