@@ -1,4 +1,4 @@
-the user wanted to make a military battlesim sandbox but claude has fuck head safety classifiers that are retarded
+# **the user wanted to make a military battlesim sandbox but claude has fuck head safety classifiers that are retarded**
 
 <del>
 
