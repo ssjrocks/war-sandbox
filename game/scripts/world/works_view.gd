@@ -5,7 +5,7 @@ extends Node3D
 ## - craters and trenches in the ground itself: Terrain3D's heights follow the simulation's, and its colour
 ##   map turns brown where the earth is dug out or heaped up (both undone when the work goes);
 ## - dragon's teeth as rows of concrete pyramids, wrecks as burnt-out hulks;
-## - ruined buildings, through MapDressing.set_ruins;
+## - ruined buildings, through MapDressing.set_ruins; trees dug out by trenches, through set_cleared;
 ## - minefields: warning signs round the marked ones; while the works editor is open (show_mines) a ring
 ##   round every field and its live mines; otherwise a ring round the fields the viewing side knows of
 ##   (both sides' in the all-seeing view).
@@ -16,6 +16,7 @@ const HEAPED := Color(0.95, 0.7, 0.58)  ## where it's 0.3 m or more higher
 const TOOTH_STEP := 1.7  ## metres between teeth along a row
 const TOOTH_ROWS := [-0.85, 0.85]  ## two staggered rows, this far either side of the line
 const SIGN_STEP := 15.0  ## metres between warning signs round a marked field
+const TRENCH_TREES_M := 2.0  ## trees this close to a trench's line go (its 1.5 m cut, and a trunk's width)
 const AT_COLOUR := Color(1.0, 0.3, 0.2)
 const AP_COLOUR := Color(1.0, 0.65, 0.15)
 
@@ -29,6 +30,7 @@ var show_mines := false:  ## the works editor's view: every field, mines and all
 		mines_changed()
 var ground_samples := 0  ## Terrain3D samples changed by the works (for tests)
 var ruin_count := 0
+var trees_cleared := 0  ## trees taken out where trenches are dug through woods
 var tooth_count := 0
 var wreck_count := 0
 var sign_count := 0
@@ -87,8 +89,9 @@ func setup(p_sim: RefCounted, p_terrain: Terrain3D, p_dressing: MapDressing, p_v
 	var t0 := Time.get_ticks_usec()
 	refresh()
 	if not _drawn.is_empty():
-		print("MAP WORKS %d works: %d ground samples, %d teeth, %d wrecks, %d ruins, %d signs, %.0f ms" % [_drawn.size(),
-			ground_samples, tooth_count, wreck_count, ruin_count, sign_count, (Time.get_ticks_usec() - t0) / 1000.0])
+		print("MAP WORKS %d works: %d ground samples, %d teeth, %d wrecks, %d ruins, %d signs, %d trees cleared, %.0f ms" % [
+			_drawn.size(), ground_samples, tooth_count, wreck_count, ruin_count, sign_count, trees_cleared,
+			(Time.get_ticks_usec() - t0) / 1000.0])
 
 
 func _multimesh(mesh: Mesh, colours: bool) -> MultiMesh:
@@ -147,6 +150,15 @@ func refresh() -> void:
 	_draw_wrecks(works)
 	if dressing != null:
 		ruin_count = dressing.set_ruins(sim.ruins())
+		var lines: Array[PackedVector2Array] = []
+		for x in works:
+			if x["kind"] == "trench":
+				var line := PackedVector2Array()
+				for q in x["line"]:
+					line.append(_v(q))
+				if line.size() >= 2:
+					lines.append(line)
+		trees_cleared = dressing.set_cleared(lines, TRENCH_TREES_M)
 	mines_changed()
 
 

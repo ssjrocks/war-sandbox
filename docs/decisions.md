@@ -149,7 +149,8 @@ Code: `native/warsim/src/sim/works.rs`, `game/scripts/world/works_view.gd`, `gam
 - **Cost**: its 11 works draw in 18 ms at load (1,463 ground samples, 226 teeth, 15 ruins). An edit redraws only
   the ground of the works that came or went, then re-uploads Terrain3D's height and colour maps.
 - **Not done**:
-  - Trees stay standing in a trench dug through woods, though the simulation clears them for sight.
+  - ~~Trees stay standing in a trench dug through woods~~ (fixed after v0.4.0: `MapDressing.set_cleared` takes out
+    the trees within 2 m of a trench's line, and puts them back when the trench goes).
   - No barbed wire, and no anti-tank ditch beyond a deep trench.
   - Shelling during a battle doesn't make craters.
   - A trench gives no cover of its own. Soldiers stand on its floor, so the cut and the spoil hide them like any

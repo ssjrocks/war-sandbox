@@ -221,6 +221,8 @@ func _test_bundled_maps() -> void:
 		d.build(BattleMap.MAPS + n, meta, data["heights"])
 		_check(d.tree_count == int(meta["trees"]["count"]) and d.building_count > 1000 and d.road_count > 300,
 			"%s dressed (%d trees, %d buildings, %d roads)" % [n, d.tree_count, d.building_count, d.road_count])
+		if n == "suwalki_4km":
+			_test_trench_clears_trees(d)
 		d.free()
 
 
@@ -242,6 +244,23 @@ func _test_bundled_battles() -> void:
 		_check(maps.has(b["map"]), "%s is on a map that ships (%s)" % [b["path"].get_file(), b["map"]])
 		_check(String(b["description"]).length() > 40 and not seen.has(b["name"]), "%s has its own name and a description" % b["path"].get_file())
 		seen[b["name"]] = true
+
+
+
+## A trench dug through a tree takes it out of the dressing, and only trees that close to it; taking the
+## trench away puts them back. (Headless, a MultiMesh keeps no transforms to look at: the screenshot
+## checks how it looks.)
+func _test_trench_clears_trees(d: MapDressing) -> void:
+	var tree := Vector2(d._tree_data[0], d._tree_data[1])
+	var line := PackedVector2Array([tree - Vector2(30, 0), tree + Vector2(30, 0)])
+	var out := d.set_cleared([line] as Array[PackedVector2Array], 2.0)
+	var near := 0
+	for k in d._tree_data.size() / 3:
+		var p := Vector2(d._tree_data[k * 3], d._tree_data[k * 3 + 1])
+		near += int(absf(p.y - tree.y) <= 2.0 and absf(p.x - tree.x) <= 30.0)
+	_check(out >= 1 and d._cleared.has(0) and out == near, "a trench through a tree takes out the trees in it (%d of %d)" % [out, near])
+	_check(d.set_cleared([] as Array[PackedVector2Array], 2.0) == 0 and d._cleared.is_empty(),
+		"and without the trench they stand again")
 
 
 func _test_far_terrain() -> void:

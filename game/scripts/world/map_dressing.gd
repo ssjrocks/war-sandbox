@@ -51,6 +51,9 @@ var _houses := {}  ## tile (Vector2i) -> its buildings: {poly, centre, base, top
 var _house_meshes := {}  ## tile -> MeshInstance3D
 var _house_mat: StandardMaterial3D
 var _ruined := {}  ## building id -> its tile, for the buildings drawn as ruins
+var _tree_data: PackedFloat32Array  ## trees.f32: x, z, height per tree
+var _tree_tiles := {}  ## tile -> [[MultiMesh, tree indices] per kind] (conifers, broadleaves)
+var _cleared := {}  ## tree index -> its tile, for the trees taken out (dug through by a trench)
 
 
 func build(dir: String, p_meta: Dictionary, p_heights: PackedFloat32Array) -> void:
@@ -240,6 +243,7 @@ func _add_building(st: SurfaceTool, poly: PackedVector2Array, base: float, top: 
 
 
 func _trees(data: PackedFloat32Array) -> void:
+	_tree_data = data
 	var count := data.size() / 3
 	# Vector2i -> [conifer indices, broadleaf indices]; plain Arrays, as packed arrays are values in
 	# GDScript and appending through the dictionary would append to a copy.
@@ -258,6 +262,7 @@ func _trees(data: PackedFloat32Array) -> void:
 	mat.roughness = 0.95
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for key in by_tile:
+		_tree_tiles[key] = []
 		for kind in 2:
 			var idx: Array = by_tile[key][kind]
 			if idx.is_empty():
@@ -267,14 +272,10 @@ func _trees(data: PackedFloat32Array) -> void:
 			mm.use_colors = true
 			mm.mesh = meshes[kind]
 			mm.instance_count = idx.size()
+			(_tree_tiles[key] as Array).append([mm, idx])
 			for n in idx.size():
 				var k: int = idx[n]
-				var x := data[k * 3]
-				var z := data[k * 3 + 1]
-				var h := data[k * 3 + 2]
-				var s := h / 10.0  # the meshes are 10 m tall
-				var basis := Basis(Vector3.UP, fmod(k * 2.3999, TAU)).scaled(Vector3(s, s, s))
-				mm.set_instance_transform(n, Transform3D(basis, Vector3(x, ground(x, z) - 0.2, z)))
+				mm.set_instance_transform(n, _tree_transform(k))
 				var g := 0.85 + 0.3 * fmod(k * 0.618034, 1.0)
 				mm.set_instance_color(n, Color(g, g, g))
 			var mmi := MultiMeshInstance3D.new()
@@ -285,6 +286,56 @@ func _trees(data: PackedFloat32Array) -> void:
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			add_child(mmi)
 			tree_count += idx.size()
+
+
+## Tree `k` standing where trees.f32 puts it, turned and scaled to its height (the meshes are 10 m tall).
+func _tree_transform(k: int) -> Transform3D:
+	var x := _tree_data[k * 3]
+	var z := _tree_data[k * 3 + 1]
+	var s := _tree_data[k * 3 + 2] / 10.0
+	var basis := Basis(Vector3.UP, fmod(k * 2.3999, TAU)).scaled(Vector3(s, s, s))
+	return Transform3D(basis, Vector3(x, ground(x, z) - 0.2, z))
+
+
+## Takes out the trees standing within `half` metres of one of `lines` (trenches dug through woods:
+## the simulation clears them too), and puts back those taken out before that no longer are. Returns
+## how many are out.
+func set_cleared(lines: Array[PackedVector2Array], half: float) -> int:
+	var tiles := {}
+	for line in lines:
+		var box := Rect2(line[0], Vector2.ZERO)
+		for v in line:
+			box = box.expand(v)
+		var lo := _tile_of(box.position.x - half, box.position.y - half)
+		var hi := _tile_of(box.end.x + half, box.end.y + half)
+		for tx in range(lo.x, hi.x + 1):
+			for tz in range(lo.y, hi.y + 1):
+				tiles[Vector2i(tx, tz)] = true
+	for k in _cleared:
+		tiles[_cleared[k]] = true
+	var now := {}
+	var gone := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)
+	for key in tiles:
+		for entry in _tree_tiles.get(key, []):
+			var mm: MultiMesh = entry[0]
+			var idx: Array = entry[1]
+			for n in idx.size():
+				var k: int = idx[n]
+				var p := Vector2(_tree_data[k * 3], _tree_data[k * 3 + 1])
+				var out := false
+				for line in lines:
+					for j in line.size() - 1:
+						if p.distance_to(Geometry2D.get_closest_point_to_segment(p, line[j], line[j + 1])) <= half:
+							out = true
+							break
+					if out:
+						break
+				if out:
+					now[k] = key
+				if out != _cleared.has(k):
+					mm.set_instance_transform(n, gone if out else _tree_transform(k))
+	_cleared = now
+	return _cleared.size()
 
 
 ## A 10 m conifer: a thin trunk and two stacked cones.
