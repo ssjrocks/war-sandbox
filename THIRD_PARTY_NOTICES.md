@@ -65,6 +65,14 @@ SOFTWARE.
 - **Elevation** (`game/assets/maps/`): Copernicus DEM GLO-30, produced using Copernicus WorldDEM-30
   © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the
   European Union and ESA; all rights reserved. Free to use and redistribute with this attribution.
+- **Land cover** (each map's `landcover.u8`, and the trees, woods and ground colours made from it): © ESA
+  WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover
+  consortium, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- **Map features** (each map's `features.json`, and the roads, buildings, water, barriers, obstacles and going
+  made from it): © OpenStreetMap contributors, available under the Open Database Licence (ODbL 1.0),
+  https://www.openstreetmap.org/copyright. `features.json`, `obstacles.u8` and `going.u8` are derived databases,
+  available under the ODbL 1.0; the terrain regions and colour maps are produced works. Each map's
+  `ATTRIBUTION.txt` lists its sources.
 - **Terrain textures**: Ground037 and Rock023 by ambientCG (https://ambientcg.com), CC0 1.0.
 - Every art and data file, with author, source and licence: `assets/MANIFEST.csv`.
 
