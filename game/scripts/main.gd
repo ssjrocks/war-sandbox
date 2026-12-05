@@ -333,7 +333,7 @@ func _check_scenario(text: String) -> String:
 	var m: Variant = d.get("map", {})
 	if not m is Dictionary or m.get("kind", "") != "real":
 		return "only scenarios on a real map can be played in the game (flat ones are for the battle runner)"
-	if BattleMap.load_data(String(m.get("name", ""))).is_empty():
+	if not BattleMap.has_map(String(m.get("name", ""))):
 		return "no map called '%s'" % m.get("name", "")
 	return ""
 

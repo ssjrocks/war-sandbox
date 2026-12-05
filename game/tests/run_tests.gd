@@ -192,7 +192,7 @@ func _test_map_dressing() -> void:
 	d.free()
 
 
-## Every map the game ships loads whole: heights and the sim's layers, a place for the credits, all
+## Every map the game ships loads whole: heights (rebuilt from its regions) and the sim's layers, a place for the credits, all
 ## its Terrain3D regions, its far terrain, and its trees and buildings.
 func _test_bundled_maps() -> void:
 	var names := PackedStringArray()
@@ -207,6 +207,11 @@ func _test_bundled_maps() -> void:
 			continue
 		var meta: Dictionary = data["meta"]
 		_check(data.has("obstacles") and data.has("going"), "%s has obstacles and going" % n)
+		# The game reads its heights from the regions; they must be mapforge's heights.f32 exactly
+		# (the file stays in the repo for the tools, the release leaves it out).
+		var raw := FileAccess.get_file_as_bytes(BattleMap.MAPS + n + "/heights.f32")
+		_check(raw.size() == 0 or raw == data["heights"].to_byte_array(), "%s heights from its regions are heights.f32" % n)
+		_check(not BattleMap.has_map("no_such_map") and BattleMap.has_map(n), "has_map knows %s" % n)
 		_check(String(meta.get("place", "")) != "" and BattleMap.credits(meta).begins_with("Map: " + meta["place"]),
 			"%s credits say where it is" % n)
 		var regions := 0

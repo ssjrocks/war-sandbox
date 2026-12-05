@@ -2,6 +2,22 @@
 
 Settled choices and spike results, newest first. The plan is in [BUILD_PLAN.md](BUILD_PLAN.md).
 
+## 2026-12-05: heights from the terrain regions, one copy per map (Phase 4 leftover)
+
+Code: `BattleMap.load_data`, `BattleMap.heights_from_regions`, `BattleMap.build`; `game/export_presets.cfg`.
+- **Problem**: the release carried every map's heights twice: mapforge's `heights.f32` for the simulation
+  (100 MB for the three maps, 64 MB of it the 8 km map), and again inside the Terrain3D region files.
+- **Change**: the game puts the heights together from the region files (each 1024 × 1024 samples; region
+  (rx, rz) starts at sample rx, rz × 1024 counted from the world origin) and hands the same loaded regions to
+  Terrain3D with `add_region`, instead of letting Terrain3D load the folder again. The export leaves
+  `heights.f32` out; it stays in the repo for mapforge, the Rust battle runner and `import_heightmap.gd`.
+- **Checked**: the rebuilt heights equal `heights.f32` byte for byte on every map (a test now checks this);
+  Terrain3D reports the same heights both ways at 2000 points per map. Rebuilding the 8 km map's heights
+  takes about 0.4 s, which handing over the regions wins back (Terrain3D's part of the build went from 355 ms
+  to 16 ms): a headless start of the Szypliszki battle takes 2.6 s and 912 MB as before.
+- **Result**: the Linux pck went from 302 MB to 202 MB; a local export packs to 185 MB (v0.4.0's Linux
+  download was 256 MB).
+
 ## 2026-12-05: long routes block by block (Phase 4 leftover)
 
 Code: `native/warsim/src/nav.rs` (`Pathfinder::block_route`, `Blocks`).
